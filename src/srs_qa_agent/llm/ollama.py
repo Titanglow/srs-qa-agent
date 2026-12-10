@@ -12,6 +12,20 @@ from ..config import LLMConfig
 from .base import LLMError, LLMResponse, check_prompt_budget
 
 
+# 요청 자체가 잘못된 경우(모델 없음, 잘못된 요청 등)는 다시 보내도 같은 결과라 재시도하지 않는다.
+NON_RETRYABLE_STATUS = {400, 401, 403, 404, 405, 413, 422}
+
+
+def _error_detail(resp: httpx.Response) -> str:
+    try:
+        body = resp.json()
+        if isinstance(body, dict) and body.get("error"):
+            return str(body["error"])
+    except ValueError:
+        pass
+    return resp.text[:200] or resp.reason_phrase
+
+
 class OllamaLLM:
     name = "ollama"
 
@@ -61,22 +75,39 @@ class OllamaLLM:
         for attempt in range(1, total_attempts + 1):
             try:
                 resp = self._client.post("/api/chat", json=self._payload(system, user))
-                resp.raise_for_status()
-                text = resp.json()["message"]["content"]
-                data = json.loads(text)
-                if not isinstance(data, dict):
-                    raise ValueError("응답 JSON이 객체가 아닙니다")
-                return LLMResponse(
-                    data=data,
-                    model=cfg.model,
-                    attempts=attempt,
-                    elapsed_s=time.perf_counter() - started,
-                    raw_text=text,
-                )
-            except (httpx.HTTPError, KeyError, ValueError) as exc:  # JSONDecodeError ⊂ ValueError
+            except httpx.ConnectError as exc:
+                last_error = f"ConnectError: {exc} (Ollama가 {cfg.base_url} 에서 실행 중인지 확인하세요)"
+            except httpx.HTTPError as exc:
                 last_error = f"{type(exc).__name__}: {exc}"
-                if attempt < total_attempts:
-                    self._sleep(min(2 ** (attempt - 1), 8))
+            else:
+                if resp.status_code >= 400:
+                    detail = _error_detail(resp)
+                    last_error = f"HTTP {resp.status_code}: {detail}"
+                    if resp.status_code == 404:
+                        last_error += f" (설치된 모델 이름을 'ollama list'로 확인하거나 'ollama pull {cfg.model}' 실행)"
+                    if resp.status_code in NON_RETRYABLE_STATUS:
+                        raise LLMError(
+                            f"[{task}] Ollama 호출 실패 (재시도 불가, 모델 {cfg.model}): {last_error}",
+                            attempts=attempt,
+                            last_error=last_error,
+                        )
+                else:
+                    try:
+                        text = resp.json()["message"]["content"]
+                        data = json.loads(text)
+                        if not isinstance(data, dict):
+                            raise ValueError("응답 JSON이 객체가 아닙니다")
+                        return LLMResponse(
+                            data=data,
+                            model=cfg.model,
+                            attempts=attempt,
+                            elapsed_s=time.perf_counter() - started,
+                            raw_text=text,
+                        )
+                    except (KeyError, TypeError, ValueError) as exc:  # JSONDecodeError ⊂ ValueError
+                        last_error = f"잘못된 응답 형식 ({type(exc).__name__}: {exc})"
+            if attempt < total_attempts:
+                self._sleep(min(2 ** (attempt - 1), 8))
 
         raise LLMError(
             f"[{task}] Ollama 호출 실패 ({total_attempts}회 시도, 모델 {cfg.model}): {last_error}",

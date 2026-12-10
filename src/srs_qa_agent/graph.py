@@ -258,4 +258,6 @@ def run_pipeline(
         "status": "running",
         "started_at": time.perf_counter(),
     }
-    return graph.invoke(initial)
+    final = graph.invoke(initial)
+    final["elapsed_s"] = time.perf_counter() - initial["started_at"]
+    return final

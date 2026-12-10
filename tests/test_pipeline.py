@@ -42,6 +42,7 @@ def test_extraction_failure_stops_without_fake_output(tmp_path):
     assert not out.exists()
     assert any(i.kind == "llm_error" and "ollama down" in i.message for i in state["issues"])
     assert [c.ok for c in state["llm_calls"]] == [False]
+    assert state["elapsed_s"] > 0
 
 
 def test_missing_input_fails_at_load(tmp_path):
