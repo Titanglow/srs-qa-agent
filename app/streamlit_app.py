@@ -79,7 +79,7 @@ st.caption("요구사항 명세서 → 요구사항 추출 → TC 생성 → 중
 
 col_up, col_sample = st.columns(2)
 uploaded = col_up.file_uploader("SRS 문서 업로드 (.md, .txt, .docx)", type=["md", "txt", "docx"])
-sample = col_sample.selectbox("또는 샘플 선택", ["(선택 안 함)"] + [str(p.relative_to(ROOT)) for p in SAMPLES])
+sample = col_sample.selectbox("또는 샘플 선택", ["(선택 안 함)"] + [p.relative_to(ROOT).as_posix() for p in SAMPLES])
 
 if st.button("TC 생성", type="primary", disabled=not uploaded and sample == "(선택 안 함)"):
     tmpdir = Path(tempfile.mkdtemp(prefix="srsqa_"))
