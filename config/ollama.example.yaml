@@ -1,11 +1,11 @@
-# 집 PC(RTX 4080 + Ollama)용 예시. 복사해서 config/local.yaml 로 쓰면 된다 (git에 올라가지 않음).
+# Ollama 실행용 예시 (회사 PC 기준, GPU가 약하면 응답이 느리므로 타임아웃을 넉넉히 둠). 복사해서 config/local.yaml 로 쓰면 된다 (git에 올라가지 않음).
 # 실행: SRS_QA_CONFIG=config/local.yaml
 
 llm:
   provider: ollama
-  model: qwen3:14b
+  model: qwen2.5:7b        # 설치된 다른 모델 예: llama3.1:8b
   base_url: http://localhost:11434
-  num_ctx: 16384
-  timeout_s: 300
+  num_ctx: 8192
+  timeout_s: 600
   max_retries: 2
   temperature: 0.2

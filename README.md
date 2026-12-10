@@ -4,7 +4,7 @@
 
 요구사항 명세서(SRS)를 넣으면 로컬 LLM이 요구사항을 추출하고, 테스트케이스(TC)를 생성·검증해 엑셀로 내보내는 LangGraph 에이전트입니다.
 
-> 현재 상태: **1단계(뼈대) 완료**. 아직 요구사항 추출과 TC 생성은 동작하지 않습니다.
+> 현재 상태: **2단계 완료**. md 문서 → 요구사항 추출 → TC 생성 → 엑셀 출력이 끝까지 동작합니다. 검증·재생성 분기는 3단계에서 추가합니다.
 
 ## 무엇을
 
@@ -28,7 +28,26 @@
 |---|---|---|---|---|---|
 | (측정 전) | - | - | - | - | - |
 
-## 설계 (계획)
+## 설계
+
+현재 구현된 흐름 (2단계):
+
+```mermaid
+flowchart LR
+    L[문서 로딩·분할] -->|실패| X[종료: failed]
+    L --> E[요구사항 추출]
+    E -->|전부 실패| X
+    E --> G[TC 생성]
+    G --> O[엑셀 내보내기]
+```
+
+- 문서는 `num_ctx`에 맞춰 제목(#) 경계로 나눠 청크별로 추출합니다.
+- 요구사항 ID는 문서 표기를 통일하고(`REQ-1` → `REQ-01`), 없으면 `REQ-nn`을 붙이며, 중복은 제외 후 기록합니다.
+- TC ID는 LLM에게 맡기지 않고 코드가 붙입니다 (`TC-FR-05-01`).
+- 기준이 모호한 요구사항(예: "빠르게")은 TC를 억지로 만들지 않고 RunLog에 남깁니다.
+- 일부 요구사항만 실패하면 `partial` 상태로 끝까지 진행하고, 실패 목록을 엑셀 RunLog 시트에 남깁니다.
+
+목표 흐름 (3단계):
 
 ```mermaid
 flowchart LR
@@ -49,13 +68,18 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows (macOS/Linux: source .venv/bin/activate)
 pip install -e ".[dev]"
 pytest
+
+python -m srs_qa_agent data/samples/ko/library_loan_srs.md
+# -> outputs/library_loan_srs_tc.xlsx (TestCases / Requirements / RunLog 시트)
 ```
+
+Mock 모드는 파이프라인 동작 확인용입니다. 제목 줄의 요구사항 ID를 정규식으로 읽고 요구사항마다 `[MOCK]` 표시가 붙은 TC 1개만 만듭니다. ID가 없는 문서(예: `video_search.md`)는 Mock 모드에서 "추출된 요구사항 없음"으로 실패하는데, 이는 의도된 동작입니다.
 
 ### 설정
 
 기본값은 [`config/default.yaml`](config/default.yaml)이며 **Mock 모드**라 GPU 없이 돌아갑니다.
 
-Ollama를 쓰려면 [`config/ollama.example.yaml`](config/ollama.example.yaml)을 `config/local.yaml`로 복사한 뒤:
+Ollama를 쓰려면 (현재 `qwen2.5:7b`, `llama3.1:8b` 기준) [`config/ollama.example.yaml`](config/ollama.example.yaml)을 `config/local.yaml`로 복사한 뒤:
 
 ```bash
 set SRS_QA_CONFIG=config/local.yaml      # Windows cmd
@@ -71,7 +95,7 @@ LLM 호출 관리:
 ## 로드맵
 
 - [x] 1단계: 저장소 구조, 설정, Mock/Ollama 클라이언트, TC 스키마, 샘플 SRS, 테스트·CI
-- [ ] 2단계: md 입력 → 요구사항 추출 → TC 생성 → 엑셀 출력 (LangGraph 직선 흐름)
+- [x] 2단계: md 입력 → 요구사항 추출 → TC 생성 → 엑셀 출력 (LangGraph 직선 흐름)
 - [ ] 3단계: 커버리지·중복 검증과 재생성 분기, docx 입력, Streamlit UI
 - [ ] 4단계: 모델별 비교 실험과 결과 수치
 
