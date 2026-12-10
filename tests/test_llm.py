@@ -1,0 +1,111 @@
+import json
+
+import httpx
+import pytest
+
+from srs_qa_agent.config import LLMConfig
+from srs_qa_agent.llm import LLMError, MockLLM, OllamaLLM, PromptTooLongError, create_llm
+
+
+# ---------- Mock ----------
+
+def test_mock_returns_registered_response():
+    llm = MockLLM({"extract": {"requirements": []}})
+    resp = llm.complete_json("extract", "sys", "user")
+    assert resp.data == {"requirements": []}
+    assert llm.calls == [("extract", "sys", "user")]
+
+
+def test_mock_unregistered_task_fails_instead_of_faking():
+    with pytest.raises(LLMError):
+        MockLLM().complete_json("generate", "sys", "user")
+
+
+def test_mock_can_simulate_failure():
+    llm = MockLLM({"extract": TimeoutError("simulated")})
+    with pytest.raises(LLMError, match="simulated"):
+        llm.complete_json("extract", "s", "u")
+
+
+def test_factory_selects_provider():
+    assert isinstance(create_llm(LLMConfig(provider="mock")), MockLLM)
+    assert isinstance(create_llm(LLMConfig(provider="ollama")), OllamaLLM)
+
+
+# ---------- Ollama (HTTP는 MockTransport로 대체) ----------
+
+def _ok(content: dict) -> httpx.Response:
+    return httpx.Response(200, json={"message": {"role": "assistant", "content": json.dumps(content)}})
+
+
+def _client(handler, **cfg) -> OllamaLLM:
+    config = LLMConfig(provider="ollama", model="m", max_retries=2, **cfg)
+    return OllamaLLM(config, transport=httpx.MockTransport(handler), sleep=lambda _: None)
+
+
+def test_ollama_success_sends_num_ctx_and_json_format():
+    seen = {}
+
+    def handler(request: httpx.Request):
+        seen.update(json.loads(request.content))
+        return _ok({"ok": True})
+
+    resp = _client(handler, num_ctx=4096).complete_json("t", "sys", "user")
+    assert resp.data == {"ok": True}
+    assert resp.attempts == 1
+    assert seen["format"] == "json"
+    assert seen["stream"] is False
+    assert seen["options"]["num_ctx"] == 4096
+
+
+def test_ollama_retries_then_succeeds():
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise httpx.ReadTimeout("slow", request=request)
+        return _ok({"ok": 1})
+
+    resp = _client(handler).complete_json("t", "s", "u")
+    assert resp.attempts == 3
+
+
+def test_ollama_fails_after_all_retries():
+    def handler(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    with pytest.raises(LLMError) as exc:
+        _client(handler).complete_json("extract", "s", "u")
+    assert exc.value.attempts == 3
+    assert "ConnectError" in exc.value.last_error
+
+
+def test_ollama_invalid_json_is_failure():
+    def handler(request):
+        return httpx.Response(200, json={"message": {"content": "this is not json"}})
+
+    with pytest.raises(LLMError) as exc:
+        _client(handler).complete_json("t", "s", "u")
+    assert exc.value.attempts == 3
+
+
+def test_ollama_http_error_is_failure():
+    def handler(request):
+        return httpx.Response(500, text="model not found")
+
+    with pytest.raises(LLMError):
+        _client(handler).complete_json("t", "s", "u")
+
+
+def test_prompt_too_long_rejected_before_call():
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        return _ok({})
+
+    llm = _client(handler, num_ctx=1000, reserve_output_tokens=500, chars_per_token=2.0)
+    with pytest.raises(PromptTooLongError):
+        llm.complete_json("t", "", "가" * 1200)  # 추정 600 토큰 > 허용 500
+    assert calls["n"] == 0

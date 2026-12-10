@@ -1,0 +1,18 @@
+# 기본 설정: GPU 없는 PC에서도 돌아가도록 Mock 모드가 기본값이다.
+# 환경변수로 덮어쓸 수 있다. 예) SRS_QA_LLM__PROVIDER=ollama, SRS_QA_LLM__MODEL=qwen3:8b
+
+llm:
+  provider: mock            # mock | ollama
+  model: qwen3:4b           # provider=ollama 일 때 사용할 모델 이름
+  base_url: http://localhost:11434
+  num_ctx: 8192             # 모델 컨텍스트 길이 (Ollama options.num_ctx)
+  timeout_s: 120            # 요청 1회 타임아웃(초)
+  max_retries: 2            # 실패 시 재시도 횟수 (총 시도 = 1 + max_retries)
+  temperature: 0.2
+  chars_per_token: 2.0      # 프롬프트 길이 추정용. 한국어 기준으로 보수적으로 잡음
+  reserve_output_tokens: 2048  # 응답용으로 남겨 둘 토큰 수
+
+pipeline:
+  max_regen_rounds: 2           # 검증 기준 미달 시 최대 재생성 횟수
+  min_coverage: 1.0             # 요구사항 커버리지 기준 (1.0 = 모든 요구사항에 TC 1개 이상)
+  duplicate_similarity: 0.85    # 이 값 이상 유사하면 중복 TC로 판정
