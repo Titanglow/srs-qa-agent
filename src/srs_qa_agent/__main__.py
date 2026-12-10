@@ -1,0 +1,51 @@
+"""CLI: python -m srs_qa_agent <SRS 파일> [-o 결과.xlsx]"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections import Counter
+from pathlib import Path
+
+from .config import load_config
+from .graph import run_pipeline
+from .llm import create_llm
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="srs_qa_agent", description="SRS에서 테스트케이스를 생성합니다")
+    parser.add_argument("input", help="SRS 문서 (.md / .txt)")
+    parser.add_argument("-o", "--output", help="결과 엑셀 경로 (기본: outputs/<입력이름>_tc.xlsx)")
+    parser.add_argument("-c", "--config", help="추가 설정 YAML (기본: config/default.yaml)")
+    args = parser.parse_args(argv)
+
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    config = load_config(args.config)
+    output = args.output or str(Path("outputs") / f"{Path(args.input).stem}_tc.xlsx")
+    llm = create_llm(config.llm)
+    model = "mock" if config.llm.provider == "mock" else config.llm.model
+    print(f"입력: {args.input}  |  LLM: {config.llm.provider} / {model}")
+
+    state = run_pipeline(config, llm, args.input, output)
+
+    status = state.get("status")
+    calls = state.get("llm_calls", [])
+    print(f"상태: {status}")
+    print(f"요구사항: {len(state.get('requirements', []))}개, TC: {len(state.get('test_cases', []))}개")
+    print(f"LLM 호출: {len(calls)}회 (실패 {sum(not c.ok for c in calls)}회), "
+          f"소요 {state.get('elapsed_s', 0):.1f}초")
+    issues = state.get("issues", [])
+    if issues:
+        counts = Counter(f"{i.stage}/{i.kind}" for i in issues)
+        print("문제: " + ", ".join(f"{k} {v}건" for k, v in counts.items()))
+        for i in issues[:5]:
+            print(f"  - [{i.stage}] {i.target} {i.kind}: {i.message[:120]}")
+    if status != "failed":
+        print(f"엑셀: {output}")
+    return 1 if status == "failed" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,261 @@
+"""LangGraph 파이프라인 (2단계: 직선 흐름).
+
+load -> extract -> generate -> export
+
+- LLM 호출이 실패하면 RunIssue로 기록하고, 결과를 지어내지 않는다.
+- 문서 로딩이나 요구사항 추출이 전부 실패하면 status="failed"로 즉시 끝낸다.
+- 일부 요구사항의 TC 생성만 실패하면 status="partial"로 끝까지 진행하고 실패 목록을 남긴다.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any, Literal, Optional, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from pydantic import ValidationError
+
+from .config import AppConfig
+from .excel import export_workbook
+from .llm.base import LLMClient, LLMError, estimate_tokens
+from .parsing import DocumentError, load_document, split_for_context
+from .prompts import EXTRACT_SYSTEM, GENERATE_SYSTEM, extract_user_prompt, generate_user_prompt
+from .schemas import (
+    LLMCallRecord,
+    Requirement,
+    RunIssue,
+    TestCase,
+    make_tc_id,
+    normalize_req_id,
+)
+
+Status = Literal["running", "ok", "partial", "failed"]
+PROMPT_MARGIN_TOKENS = 200
+
+
+class PipelineState(TypedDict, total=False):
+    input_path: str
+    output_path: Optional[str]
+    text: str
+    chunks: list[str]
+    requirements: list[Requirement]
+    test_cases: list[TestCase]
+    issues: list[RunIssue]
+    llm_calls: list[LLMCallRecord]
+    status: Status
+    started_at: float
+    elapsed_s: float
+
+
+def chunk_char_budget(config: AppConfig) -> int:
+    llm = config.llm
+    system_tokens = estimate_tokens(EXTRACT_SYSTEM, llm.chars_per_token)
+    tokens = llm.num_ctx - llm.reserve_output_tokens - system_tokens - PROMPT_MARGIN_TOKENS
+    if tokens <= 0:
+        raise ValueError("num_ctx가 너무 작아 문서를 넣을 공간이 없습니다")
+    return int(tokens * llm.chars_per_token)
+
+
+def _call(llm: LLMClient, task: str, target: str, system: str, user: str, calls: list[LLMCallRecord]):
+    started = time.perf_counter()
+    try:
+        resp = llm.complete_json(task, system, user)
+    except LLMError as exc:
+        calls.append(LLMCallRecord(task=task, target=target, ok=False, attempts=exc.attempts,
+                                   elapsed_s=time.perf_counter() - started))
+        raise
+    calls.append(LLMCallRecord(task=task, target=target, ok=True, attempts=resp.attempts,
+                               elapsed_s=time.perf_counter() - started))
+    return resp
+
+
+def _validation_summary(exc: ValidationError) -> str:
+    return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:3])
+
+
+def build_graph(config: AppConfig, llm: LLMClient):
+    max_chars = chunk_char_budget(config)
+
+    def load(state: PipelineState) -> dict[str, Any]:
+        try:
+            text = load_document(state["input_path"])
+        except DocumentError as exc:
+            return {"status": "failed",
+                    "issues": [RunIssue(stage="load", kind="io_error", message=str(exc))]}
+        return {"text": text, "chunks": split_for_context(text, max_chars)}
+
+    def extract(state: PipelineState) -> dict[str, Any]:
+        issues = list(state.get("issues", []))
+        calls = list(state.get("llm_calls", []))
+        chunks = state["chunks"]
+        found: list[Requirement] = []
+        failed_chunks = 0
+
+        for i, chunk in enumerate(chunks, 1):
+            target = f"chunk {i}/{len(chunks)}"
+            try:
+                resp = _call(llm, "extract", target, EXTRACT_SYSTEM,
+                             extract_user_prompt(chunk, i, len(chunks)), calls)
+            except LLMError as exc:
+                failed_chunks += 1
+                issues.append(RunIssue(stage="extract", target=target, kind="llm_error", message=str(exc)))
+                continue
+
+            items = resp.data.get("requirements")
+            if not isinstance(items, list):
+                failed_chunks += 1
+                issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
+                                       message="응답에 requirements 목록이 없습니다"))
+                continue
+            for item in items:
+                if not isinstance(item, dict):
+                    issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
+                                           message=f"요구사항 항목이 객체가 아닙니다: {item!r:.80}"))
+                    continue
+                item = dict(item)
+                item["id"] = normalize_req_id(item.get("id")) or "TMP-9999"
+                try:
+                    found.append(Requirement.model_validate(item))
+                except ValidationError as exc:
+                    issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
+                                           message=_validation_summary(exc)))
+
+        if failed_chunks == len(chunks):
+            issues.append(RunIssue(stage="extract", kind="llm_error",
+                                   message="모든 청크에서 요구사항 추출에 실패했습니다"))
+            return {"status": "failed", "issues": issues, "llm_calls": calls}
+
+        requirements = _assign_ids(found, issues)
+        if not requirements:
+            issues.append(RunIssue(stage="extract", kind="schema_error",
+                                   message="추출된 요구사항이 없습니다"))
+            return {"status": "failed", "issues": issues, "llm_calls": calls, "requirements": []}
+
+        status: Status = "partial" if failed_chunks else "running"
+        return {"requirements": requirements, "issues": issues, "llm_calls": calls, "status": status}
+
+    def generate(state: PipelineState) -> dict[str, Any]:
+        issues = list(state.get("issues", []))
+        calls = list(state.get("llm_calls", []))
+        test_cases: list[TestCase] = []
+        failed = False
+
+        for req in state["requirements"]:
+            if not req.testable:
+                issues.append(RunIssue(stage="generate", target=req.id, kind="skipped",
+                                       message=f"모호한 요구사항이라 TC를 만들지 않았습니다: {req.ambiguity}"))
+                continue
+            try:
+                resp = _call(llm, "generate", req.id, GENERATE_SYSTEM, generate_user_prompt(req), calls)
+            except LLMError as exc:
+                failed = True
+                issues.append(RunIssue(stage="generate", target=req.id, kind="llm_error", message=str(exc)))
+                continue
+
+            items = resp.data.get("test_cases")
+            if not isinstance(items, list) or not items:
+                failed = True
+                issues.append(RunIssue(stage="generate", target=req.id, kind="schema_error",
+                                       message="응답에 test_cases 목록이 없거나 비어 있습니다"))
+                continue
+
+            seq = 0
+            for item in items:
+                if not isinstance(item, dict):
+                    issues.append(RunIssue(stage="generate", target=req.id, kind="schema_error",
+                                           message="TC 항목이 객체가 아닙니다"))
+                    continue
+                if seq >= 99:
+                    break
+                data = {**item, "tc_id": make_tc_id(req.id, seq + 1), "req_ids": [req.id]}
+                data.setdefault("priority", req.priority.value)
+                try:
+                    test_cases.append(TestCase.model_validate(data))
+                    seq += 1
+                except ValidationError as exc:
+                    issues.append(RunIssue(stage="generate", target=req.id, kind="schema_error",
+                                           message=_validation_summary(exc)))
+            if seq == 0:
+                failed = True
+
+        status: Status = "partial" if failed or state.get("status") == "partial" else "ok"
+        return {"test_cases": test_cases, "issues": issues, "llm_calls": calls, "status": status}
+
+    def export(state: PipelineState) -> dict[str, Any]:
+        elapsed = time.perf_counter() - state.get("started_at", time.perf_counter())
+        out = state.get("output_path")
+        if not out:
+            return {"elapsed_s": elapsed}
+        try:
+            export_workbook(
+                Path(out),
+                requirements=state.get("requirements", []),
+                test_cases=state.get("test_cases", []),
+                issues=state.get("issues", []),
+                meta={
+                    "입력 파일": state["input_path"],
+                    "LLM": f"{config.llm.provider} / {config.llm.model if config.llm.provider != 'mock' else 'mock'}",
+                    "상태": state.get("status", ""),
+                    "소요 시간(초)": round(elapsed, 2),
+                },
+            )
+        except OSError as exc:
+            issues = list(state.get("issues", []))
+            issues.append(RunIssue(stage="export", target=str(out), kind="io_error", message=str(exc)))
+            return {"status": "failed", "issues": issues, "elapsed_s": elapsed}
+        return {"elapsed_s": elapsed}
+
+    def stop_if_failed(state: PipelineState) -> str:
+        return "end" if state.get("status") == "failed" else "next"
+
+    g = StateGraph(PipelineState)
+    g.add_node("load", load)
+    g.add_node("extract", extract)
+    g.add_node("generate", generate)
+    g.add_node("export", export)
+    g.add_edge(START, "load")
+    g.add_conditional_edges("load", stop_if_failed, {"next": "extract", "end": END})
+    g.add_conditional_edges("extract", stop_if_failed, {"next": "generate", "end": END})
+    g.add_edge("generate", "export")
+    g.add_edge("export", END)
+    return g.compile()
+
+
+def _assign_ids(found: list[Requirement], issues: list[RunIssue]) -> list[Requirement]:
+    """ID가 없는 요구사항에 REQ-nn을 붙이고, 같은 ID가 겹치면 처음 것만 남긴다."""
+    result: list[Requirement] = []
+    seen: set[str] = set()
+    next_num = 1
+    for req in found:
+        if req.id == "TMP-9999":
+            while f"REQ-{next_num:02d}" in seen or any(r.id == f"REQ-{next_num:02d}" for r in found):
+                next_num += 1
+            req = req.model_copy(update={"id": f"REQ-{next_num:02d}"})
+        if req.id in seen:
+            issues.append(RunIssue(stage="extract", target=req.id, kind="duplicate",
+                                   message=f"같은 ID의 요구사항이 다시 추출되어 제외했습니다: {req.title}"))
+            continue
+        seen.add(req.id)
+        result.append(req)
+    return result
+
+
+def run_pipeline(
+    config: AppConfig,
+    llm: LLMClient,
+    input_path: str | Path,
+    output_path: str | Path | None = None,
+) -> PipelineState:
+    graph = build_graph(config, llm)
+    initial: PipelineState = {
+        "input_path": str(input_path),
+        "output_path": str(output_path) if output_path else None,
+        "issues": [],
+        "llm_calls": [],
+        "requirements": [],
+        "test_cases": [],
+        "status": "running",
+        "started_at": time.perf_counter(),
+    }
+    return graph.invoke(initial)

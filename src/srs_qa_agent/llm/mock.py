@@ -31,7 +31,10 @@ class MockLLM:
         handler = self.handlers[task]
         if isinstance(handler, Exception):
             raise LLMError(f"Mock LLM 실패: {handler}", attempts=1, last_error=str(handler))
-        data = handler(system, user) if callable(handler) else handler
+        try:
+            data = handler(system, user) if callable(handler) else handler
+        except Exception as exc:  # 실제 클라이언트처럼 모든 실패를 LLMError로 통일
+            raise LLMError(f"Mock LLM 실패: {exc}", attempts=1, last_error=str(exc)) from exc
         if not isinstance(data, dict):
             raise LLMError("Mock LLM 응답이 JSON 객체가 아닙니다", attempts=1)
         return LLMResponse(data=data, model="mock", attempts=1)

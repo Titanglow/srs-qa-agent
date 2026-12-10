@@ -9,6 +9,21 @@ from pydantic import BaseModel, Field, field_validator
 
 REQ_ID_PATTERN = re.compile(r"^[A-Z]{2,5}-\d{2,4}$")  # 예: FR-01, NFR-003
 TC_ID_PATTERN = re.compile(r"^TC-[A-Z]{2,5}-\d{2,4}-\d{2}$")  # 예: TC-FR-01-01
+_LOOSE_REQ_ID = re.compile(r"^([A-Za-z]{2,5})\s*[-_ ]?\s*(\d{1,4})$")
+
+
+def normalize_req_id(raw: str | None) -> str | None:
+    """문서마다 다른 표기를 통일한다. "REQ-1" -> "REQ-01", "SRS -001" -> "SRS-001".
+
+    형식을 알아볼 수 없으면 None.
+    """
+    if not raw:
+        return None
+    m = _LOOSE_REQ_ID.match(raw.strip())
+    if not m:
+        return None
+    prefix, num = m.group(1).upper(), m.group(2)
+    return f"{prefix}-{num.zfill(2)}"
 
 
 class RequirementType(str, Enum):
@@ -36,6 +51,8 @@ class Requirement(BaseModel):
     type: RequirementType = RequirementType.FUNCTIONAL
     priority: Priority = Priority.MEDIUM
     source_section: str = Field("", description="원문 위치 (예: 3.2.1)")
+    testable: bool = Field(True, description="기준이 분명해서 테스트할 수 있는지")
+    ambiguity: str = Field("", description="testable=False 일 때 모호한 이유")
 
     @field_validator("id")
     @classmethod
@@ -115,3 +132,22 @@ def make_tc_id(req_id: str, seq: int) -> str:
     if not 1 <= seq <= 99:
         raise ValueError("TC 순번은 1~99 범위여야 합니다")
     return f"TC-{req_id.strip().upper()}-{seq:02d}"
+
+
+class RunIssue(BaseModel):
+    """실행 중 생긴 실패·경고. 엑셀 RunLog 시트와 CLI 요약에 그대로 남긴다."""
+
+    stage: str  # load | extract | generate | export
+    target: str = ""  # 청크 번호, 요구사항 ID 등
+    kind: str  # llm_error | schema_error | skipped | duplicate | io_error
+    message: str
+
+
+class LLMCallRecord(BaseModel):
+    """모델 비교 실험(4단계)에 쓸 호출 단위 기록."""
+
+    task: str
+    target: str = ""
+    ok: bool
+    attempts: int = 0
+    elapsed_s: float = 0.0
