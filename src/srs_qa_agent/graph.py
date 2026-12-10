@@ -9,6 +9,7 @@ load -> extract -> generate -> export
 
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 from typing import Any, Literal, Optional, TypedDict
@@ -29,6 +30,8 @@ from .schemas import (
     make_tc_id,
     normalize_req_id,
 )
+
+log = logging.getLogger(__name__)
 
 Status = Literal["running", "ok", "partial", "failed"]
 PROMPT_MARGIN_TOKENS = 200
@@ -57,16 +60,24 @@ def chunk_char_budget(config: AppConfig) -> int:
     return int(tokens * llm.chars_per_token)
 
 
-def _call(llm: LLMClient, task: str, target: str, system: str, user: str, calls: list[LLMCallRecord]):
+def _call(llm: LLMClient, task: str, target: str, system: str, user: str,
+          calls: list[LLMCallRecord], label: str | None = None):
+    label = label or target
+    log.info("[%s] %s 요청 중...", task, label)
     started = time.perf_counter()
     try:
         resp = llm.complete_json(task, system, user)
     except LLMError as exc:
+        elapsed = time.perf_counter() - started
         calls.append(LLMCallRecord(task=task, target=target, ok=False, attempts=exc.attempts,
-                                   elapsed_s=time.perf_counter() - started))
+                                   elapsed_s=elapsed))
+        log.warning("[%s] %s 실패 (%.1f초, %d회 시도): %s", task, label, elapsed, exc.attempts,
+                    exc.last_error or exc)
         raise
+    elapsed = time.perf_counter() - started
     calls.append(LLMCallRecord(task=task, target=target, ok=True, attempts=resp.attempts,
-                               elapsed_s=time.perf_counter() - started))
+                               elapsed_s=elapsed))
+    log.info("[%s] %s 완료 (%.1f초, %d회 시도)", task, label, elapsed, resp.attempts)
     return resp
 
 
@@ -83,7 +94,9 @@ def build_graph(config: AppConfig, llm: LLMClient):
         except DocumentError as exc:
             return {"status": "failed",
                     "issues": [RunIssue(stage="load", kind="io_error", message=str(exc))]}
-        return {"text": text, "chunks": split_for_context(text, max_chars)}
+        chunks = split_for_context(text, max_chars)
+        log.info("문서 로딩: %d자, %d개 청크로 분할 (청크당 최대 %d자)", len(text), len(chunks), max_chars)
+        return {"text": text, "chunks": chunks}
 
     def extract(state: PipelineState) -> dict[str, Any]:
         issues = list(state.get("issues", []))
@@ -141,13 +154,16 @@ def build_graph(config: AppConfig, llm: LLMClient):
         test_cases: list[TestCase] = []
         failed = False
 
-        for req in state["requirements"]:
+        total = len(state["requirements"])
+        for n, req in enumerate(state["requirements"], 1):
+            label = f"{req.id} ({n}/{total})"
             if not req.testable:
                 issues.append(RunIssue(stage="generate", target=req.id, kind="skipped",
                                        message=f"모호한 요구사항이라 TC를 만들지 않았습니다: {req.ambiguity}"))
                 continue
             try:
-                resp = _call(llm, "generate", req.id, GENERATE_SYSTEM, generate_user_prompt(req), calls)
+                resp = _call(llm, "generate", req.id, GENERATE_SYSTEM, generate_user_prompt(req), calls,
+                             label=label)
             except LLMError as exc:
                 failed = True
                 issues.append(RunIssue(stage="generate", target=req.id, kind="llm_error", message=str(exc)))

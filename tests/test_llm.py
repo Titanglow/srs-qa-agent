@@ -56,6 +56,7 @@ def test_ollama_success_sends_num_ctx_and_json_format():
     assert seen["format"] == "json"
     assert seen["stream"] is False
     assert seen["options"]["num_ctx"] == 4096
+    assert seen["options"]["num_predict"] == 2048  # reserve_output_tokens 기본값
 
 
 def test_ollama_retries_then_succeeds():
