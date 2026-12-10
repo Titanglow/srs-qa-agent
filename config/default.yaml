@@ -15,4 +15,4 @@ llm:
 pipeline:
   max_regen_rounds: 2           # 검증 기준 미달 시 최대 재생성 횟수
   min_coverage: 1.0             # 요구사항 커버리지 기준 (1.0 = 모든 요구사항에 TC 1개 이상)
-  duplicate_similarity: 0.85    # 이 값 이상 유사하면 중복 TC로 판정
+  duplicate_similarity: 0.9     # 같은 요구사항의 TC끼리 절차·기대결과 유사도가 이 값 이상이면 중복 (숫자·따옴표 값이 다르면 제외)

@@ -69,6 +69,8 @@ GENERATE_SYSTEM_KO = f"""당신은 요구사항 하나에 대한 테스트케이
 규칙:
 - 정상 흐름(positive)과, 해당되면 오류·거부 상황(negative)을 각각 1개 이상 만듭니다.
 - 요구사항에 숫자 범위나 횟수 제한이 있으면 경계값(boundary)을 만듭니다: 최솟값, 최댓값, 범위 바로 밖.
+  경계값을 확인하는 테스트케이스의 test_type은 "positive"가 아니라 반드시 "boundary"입니다.
+  예: 검색어 2~50자 → "2자 검색", "50자 검색", "1자 검색", "51자 검색"은 모두 boundary.
 - 요구사항에 없는 숫자, 제한, 기능을 만들어 내지 않습니다.
   예: 요구사항에 비밀번호 길이 제한이 없으면 비밀번호 길이 테스트를 만들지 않습니다.
 - 요구사항의 용어를 그대로 씁니다. 예: "도서 예약"을 "좌석 예약"으로, "대출 정지"를 금융 대출로 바꾸지 않습니다.
@@ -85,6 +87,7 @@ Output ONLY this JSON object:
 Rules:
 - Cover the normal flow (positive) and, when it applies, at least one error or rejection case (negative).
 - If the requirement has numeric ranges or limits, add boundary cases: minimum, maximum, just outside.
+  Test cases that check a limit value must use test_type "boundary", not "positive".
 - Do not invent numbers, limits or features that the requirement does not state.
 - Keep the requirement's own terms; do not change the domain.
 - Do not repeat test cases with the same steps and expected result.
@@ -110,3 +113,30 @@ def extract_user_prompt(chunk: str, index: int, total: int) -> str:
 def generate_user_prompt(req: Requirement) -> str:
     payload = req.model_dump(mode="json", include={"id", "title", "description", "type", "priority"})
     return "<requirement>\n" + json.dumps(payload, ensure_ascii=False) + "\n</requirement>"
+
+
+_REGEN_REASON = {
+    "ko": {
+        "no_tc": "이 요구사항에는 아직 유효한 테스트케이스가 없습니다 (이전 응답이 실패했거나 형식·언어가 맞지 않았습니다).",
+        "no_negative": "정상 흐름만 있고 오류·거부 상황(negative)이나 경계값(boundary) 테스트케이스가 없습니다.",
+        "header": "이미 있는 테스트케이스 (이것과 겹치지 않는 새 테스트케이스만 출력하세요):",
+        "need": "보완할 점:",
+    },
+    "en": {
+        "no_tc": "This requirement has no valid test case yet (the previous answer failed or had the wrong format or language).",
+        "no_negative": "Only normal-flow cases exist; there is no negative or boundary case.",
+        "header": "Existing test cases (output only NEW test cases that do not overlap with these):",
+        "need": "What is missing:",
+    },
+}
+
+
+def regenerate_user_prompt(req: Requirement, language: Language, reasons: list[str],
+                           existing_titles: list[str]) -> str:
+    """재생성 요청: 부족한 점과 기존 TC 제목을 알려 주고 새 TC만 받는다."""
+    t = _REGEN_REASON[language]
+    lines = [generate_user_prompt(req), "", t["need"]]
+    lines += [f"- {t[r]}" for r in reasons if r in t]
+    if existing_titles:
+        lines += ["", t["header"]] + [f"- {title}" for title in existing_titles]
+    return "\n".join(lines)

@@ -47,6 +47,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"요구사항: {len(state.get('requirements', []))}개, TC: {len(state.get('test_cases', []))}개")
     print(f"LLM 호출: {len(calls)}회 (실패 {sum(not c.ok for c in calls)}회), "
           f"소요 {state.get('elapsed_s', 0):.1f}초")
+    rounds = state.get("validation_rounds", [])
+    if rounds:
+        print(f"검증: 재생성 {rounds[-1]['round']}회, 중복 제거 {sum(r['duplicates_removed'] for r in rounds)}개, "
+              f"커버리지 {rounds[0]['coverage']:.0%} → {rounds[-1]['coverage']:.0%}, "
+              f"유형 " + ", ".join(f"{k} {v}" for k, v in rounds[-1]["type_counts"].items()))
     issues = state.get("issues", [])
     if issues:
         counts = Counter(f"{i.stage}/{i.kind}" for i in issues)
