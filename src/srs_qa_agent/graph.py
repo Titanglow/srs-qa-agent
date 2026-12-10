@@ -21,7 +21,14 @@ from .config import AppConfig
 from .excel import export_workbook
 from .llm.base import LLMClient, LLMError, estimate_tokens
 from .parsing import DocumentError, load_document, split_for_context
-from .prompts import EXTRACT_SYSTEM, GENERATE_SYSTEM, extract_user_prompt, generate_user_prompt
+from .language import Language, detect_language, language_problem
+from .prompts import (
+    EXTRACT_SYSTEM,
+    extract_system,
+    extract_user_prompt,
+    generate_system,
+    generate_user_prompt,
+)
 from .schemas import (
     LLMCallRecord,
     Requirement,
@@ -41,6 +48,7 @@ class PipelineState(TypedDict, total=False):
     input_path: str
     output_path: Optional[str]
     text: str
+    language: Language
     chunks: list[str]
     requirements: list[Requirement]
     test_cases: list[TestCase]
@@ -53,7 +61,7 @@ class PipelineState(TypedDict, total=False):
 
 def chunk_char_budget(config: AppConfig) -> int:
     llm = config.llm
-    system_tokens = estimate_tokens(EXTRACT_SYSTEM, llm.chars_per_token)
+    system_tokens = max(estimate_tokens(p, llm.chars_per_token) for p in EXTRACT_SYSTEM.values())
     tokens = llm.num_ctx - llm.reserve_output_tokens - system_tokens - PROMPT_MARGIN_TOKENS
     if tokens <= 0:
         raise ValueError("num_ctx가 너무 작아 문서를 넣을 공간이 없습니다")
@@ -95,20 +103,23 @@ def build_graph(config: AppConfig, llm: LLMClient):
             return {"status": "failed",
                     "issues": [RunIssue(stage="load", kind="io_error", message=str(exc))]}
         chunks = split_for_context(text, max_chars)
-        log.info("문서 로딩: %d자, %d개 청크로 분할 (청크당 최대 %d자)", len(text), len(chunks), max_chars)
-        return {"text": text, "chunks": chunks}
+        language = detect_language(text)
+        log.info("문서 로딩: %d자, 언어 %s, %d개 청크로 분할 (청크당 최대 %d자)",
+                 len(text), language, len(chunks), max_chars)
+        return {"text": text, "chunks": chunks, "language": language}
 
     def extract(state: PipelineState) -> dict[str, Any]:
         issues = list(state.get("issues", []))
         calls = list(state.get("llm_calls", []))
         chunks = state["chunks"]
+        system = extract_system(state["language"])
         found: list[Requirement] = []
         failed_chunks = 0
 
         for i, chunk in enumerate(chunks, 1):
             target = f"chunk {i}/{len(chunks)}"
             try:
-                resp = _call(llm, "extract", target, EXTRACT_SYSTEM,
+                resp = _call(llm, "extract", target, system,
                              extract_user_prompt(chunk, i, len(chunks)), calls)
             except LLMError as exc:
                 failed_chunks += 1
@@ -153,6 +164,8 @@ def build_graph(config: AppConfig, llm: LLMClient):
         calls = list(state.get("llm_calls", []))
         test_cases: list[TestCase] = []
         failed = False
+        language = state["language"]
+        system = generate_system(language)
 
         total = len(state["requirements"])
         for n, req in enumerate(state["requirements"], 1):
@@ -162,7 +175,7 @@ def build_graph(config: AppConfig, llm: LLMClient):
                                        message=f"모호한 요구사항이라 TC를 만들지 않았습니다: {req.ambiguity}"))
                 continue
             try:
-                resp = _call(llm, "generate", req.id, GENERATE_SYSTEM, generate_user_prompt(req), calls,
+                resp = _call(llm, "generate", req.id, system, generate_user_prompt(req), calls,
                              label=label)
             except LLMError as exc:
                 failed = True
@@ -187,11 +200,19 @@ def build_graph(config: AppConfig, llm: LLMClient):
                 data = {**item, "tc_id": make_tc_id(req.id, seq + 1), "req_ids": [req.id]}
                 data.setdefault("priority", req.priority.value)
                 try:
-                    test_cases.append(TestCase.model_validate(data))
-                    seq += 1
+                    tc = TestCase.model_validate(data)
                 except ValidationError as exc:
                     issues.append(RunIssue(stage="generate", target=req.id, kind="schema_error",
                                            message=_validation_summary(exc)))
+                    continue
+                text = " ".join([tc.title, tc.preconditions, *tc.steps, tc.expected_result])
+                problem = language_problem(text, language)
+                if problem:
+                    issues.append(RunIssue(stage="generate", target=req.id, kind="language_error",
+                                           message=f"{problem} (제목: {tc.title[:40]})"))
+                    continue
+                test_cases.append(tc)
+                seq += 1
             if seq == 0:
                 failed = True
 

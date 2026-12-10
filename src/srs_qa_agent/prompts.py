@@ -1,51 +1,106 @@
-"""LLM 프롬프트. 출력은 모두 JSON 객체로 받는다."""
+"""LLM 프롬프트. 출력은 모두 JSON 객체로 받는다.
+
+문서 언어(ko/en)에 따라 시스템 프롬프트 언어를 바꾼다. 7B급 모델은 영어 지시문을 받으면
+한국어 문서에도 영어나 중국어로 답하는 경향이 있어, 한국어 문서에는 한국어로 지시한다.
+"""
 
 from __future__ import annotations
 
 import json
 
+from .language import Language
 from .schemas import Requirement
 
-EXTRACT_SYSTEM = """You are a senior QA engineer reading a software requirements specification (SRS).
-Extract every requirement stated in the given excerpt and return ONLY a JSON object:
-
-{"requirements": [
+_EXTRACT_JSON = """{"requirements": [
   {"id": "FR-01 or null",
-   "title": "short name",
-   "description": "the requirement, faithful to the source, including any numbers and limits",
+   "title": "...",
+   "description": "...",
    "type": "functional" | "non_functional",
    "priority": "High" | "Medium" | "Low",
-   "source_section": "section number such as 3.1.2, or empty",
+   "source_section": "3.1.2",
    "testable": true | false,
-   "ambiguity": "why it cannot be tested objectively, or empty"}
-]}
+   "ambiguity": "..."}
+]}"""
 
-Rules:
-- Use the requirement ID written in the document (e.g. FR-01, REQ-3, SRS-001). If none is written, use null.
-- Do not invent requirements. Skip background, definitions and glossary text.
-- testable=false only when there is no objective pass/fail criterion (e.g. "fast", "easy to use").
-- Write title and description in the same language as the document.
-- If the excerpt contains no requirements, return {"requirements": []}."""
-
-
-GENERATE_SYSTEM = """You are a senior QA engineer writing test cases for ONE requirement.
-Return ONLY a JSON object:
-
-{"test_cases": [
-  {"title": "what is verified, one line",
-   "preconditions": "state required before the test",
-   "steps": ["step 1", "step 2"],
-   "expected_result": "observable result",
+_GENERATE_JSON = """{"test_cases": [
+  {"title": "...",
+   "preconditions": "...",
+   "steps": ["...", "..."],
+   "expected_result": "...",
    "priority": "High" | "Medium" | "Low",
    "test_type": "positive" | "negative" | "boundary" | "non_functional"}
-]}
+]}"""
+
+EXTRACT_SYSTEM_KO = f"""당신은 소프트웨어 요구사항 명세서(SRS)를 검토하는 시니어 QA 엔지니어입니다.
+주어진 문서 일부에서 요구사항을 모두 찾아 아래 JSON 객체 하나만 출력하세요.
+
+{_EXTRACT_JSON}
+
+규칙:
+- id: 문서에 적힌 요구사항 ID(예: FR-01, REQ-3)를 그대로 씁니다. 없으면 null.
+- description: 원문의 뜻과 숫자·조건을 빠짐없이 옮깁니다. 문서에 없는 내용을 더하지 않습니다.
+- 배경 설명, 용어 정의, 목차는 요구사항이 아닙니다.
+- testable: 합격/불합격을 객관적으로 판단할 기준이 있으면 true.
+  "빠르게", "쉽게", "적절히", "사용자 친화적으로"처럼 수치나 측정 기준 없이 형용사만 있으면 false이고,
+  ambiguity에 이유를 씁니다. 예: "응답 시간 기준(초)이 없음".
+- 모든 텍스트 값은 한국어로 씁니다. 한자와 중국어는 절대 쓰지 않습니다.
+- 요구사항이 없으면 {{"requirements": []}}를 출력합니다."""
+
+EXTRACT_SYSTEM_EN = f"""You are a senior QA engineer reviewing a software requirements specification (SRS).
+Extract every requirement in the given excerpt and output ONLY this JSON object:
+
+{_EXTRACT_JSON}
 
 Rules:
-- Cover the normal flow (positive) and at least one error or rejection case (negative) when it applies.
-- If the requirement has numeric limits, add boundary cases (minimum, maximum, just outside the range).
-- Each step is a concrete user or system action. Expected results must be observable.
-- Do not test behaviour the requirement does not describe.
-- Write in the same language as the requirement."""
+- id: use the requirement ID written in the document (e.g. FR-01, REQ-3, SRS-001). If none, null.
+- description: keep the meaning, numbers and conditions of the source. Do not add anything.
+- Background, definitions, glossary and table of contents are not requirements.
+- testable: true when there is an objective pass/fail criterion. Adjectives without a measurable
+  criterion ("fast", "easy", "user-friendly", "appropriate") mean false; explain in ambiguity,
+  e.g. "no response time threshold in seconds".
+- Write all text values in English.
+- If there are no requirements, output {{"requirements": []}}."""
+
+GENERATE_SYSTEM_KO = f"""당신은 요구사항 하나에 대한 테스트케이스를 작성하는 시니어 QA 엔지니어입니다.
+아래 JSON 객체 하나만 출력하세요.
+
+{_GENERATE_JSON}
+
+규칙:
+- 정상 흐름(positive)과, 해당되면 오류·거부 상황(negative)을 각각 1개 이상 만듭니다.
+- 요구사항에 숫자 범위나 횟수 제한이 있으면 경계값(boundary)을 만듭니다: 최솟값, 최댓값, 범위 바로 밖.
+- 요구사항에 없는 숫자, 제한, 기능을 만들어 내지 않습니다.
+  예: 요구사항에 비밀번호 길이 제한이 없으면 비밀번호 길이 테스트를 만들지 않습니다.
+- 요구사항의 용어를 그대로 씁니다. 예: "도서 예약"을 "좌석 예약"으로, "대출 정지"를 금융 대출로 바꾸지 않습니다.
+- 절차와 기대결과가 같은 테스트케이스를 반복하지 않습니다.
+- 절차는 구체적인 사용자/시스템 동작이고, 기대결과는 눈으로 확인할 수 있는 결과입니다.
+- 모든 텍스트 값은 한국어로 씁니다. 한자와 중국어는 절대 쓰지 않습니다.
+  영어는 TLS, ISBN, API 같은 기술 용어에만 씁니다."""
+
+GENERATE_SYSTEM_EN = f"""You are a senior QA engineer writing test cases for ONE requirement.
+Output ONLY this JSON object:
+
+{_GENERATE_JSON}
+
+Rules:
+- Cover the normal flow (positive) and, when it applies, at least one error or rejection case (negative).
+- If the requirement has numeric ranges or limits, add boundary cases: minimum, maximum, just outside.
+- Do not invent numbers, limits or features that the requirement does not state.
+- Keep the requirement's own terms; do not change the domain.
+- Do not repeat test cases with the same steps and expected result.
+- Steps are concrete user or system actions; expected results are observable.
+- Write all text values in English."""
+
+EXTRACT_SYSTEM = {"ko": EXTRACT_SYSTEM_KO, "en": EXTRACT_SYSTEM_EN}
+GENERATE_SYSTEM = {"ko": GENERATE_SYSTEM_KO, "en": GENERATE_SYSTEM_EN}
+
+
+def extract_system(language: Language) -> str:
+    return EXTRACT_SYSTEM[language]
+
+
+def generate_system(language: Language) -> str:
+    return GENERATE_SYSTEM[language]
 
 
 def extract_user_prompt(chunk: str, index: int, total: int) -> str:

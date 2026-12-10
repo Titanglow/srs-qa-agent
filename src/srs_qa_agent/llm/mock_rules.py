@@ -43,10 +43,17 @@ def _extract(system: str, user: str) -> dict:
 def _generate(system: str, user: str) -> dict:
     m = _REQUIREMENT_BLOCK.search(user)
     req = json.loads(m.group(1)) if m else {}
+    korean = bool(re.search(r"[\uac00-\ud7a3]", req.get("description", "") + req.get("title", "")))
+    if korean:
+        title = f"[MOCK] {req.get('title', '')} 정상 동작 확인"
+        step = f"{req.get('id', '')} 요구사항에 기술된 동작을 수행한다"
+    else:
+        title = f"[MOCK] {req.get('title', '')} - normal flow"
+        step = f"Perform the behaviour described in {req.get('id', '')}"
     return {"test_cases": [{
-        "title": f"[MOCK] {req.get('title', '')} 정상 동작 확인",
+        "title": title,
         "preconditions": "",
-        "steps": [f"{req.get('id', '')} 요구사항에 기술된 동작을 수행한다"],
+        "steps": [step],
         "expected_result": req.get("description", ""),
         "test_type": "positive",
     }]}
