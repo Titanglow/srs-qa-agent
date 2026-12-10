@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from enum import Enum
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 REQ_ID_PATTERN = re.compile(r"^[A-Z]{2,5}-\d{2,4}$")  # 예: FR-01, NFR-003
 TC_ID_PATTERN = re.compile(r"^TC-[A-Z]{2,5}-\d{2,4}-\d{2}$")  # 예: TC-FR-01-01
@@ -24,6 +24,13 @@ def normalize_req_id(raw: str | None) -> str | None:
         return None
     prefix, num = m.group(1).upper(), m.group(2)
     return f"{prefix}-{num.zfill(2)}"
+
+
+def _drop_nulls(data):
+    """LLM이 선택 항목을 null로 보내면 기본값을 쓰도록 키를 지운다 (필수 항목은 그대로 검증됨)."""
+    if isinstance(data, dict):
+        return {k: v for k, v in data.items() if v is not None}
+    return data
 
 
 class RequirementType(str, Enum):
@@ -54,6 +61,11 @@ class Requirement(BaseModel):
     testable: bool = Field(True, description="기준이 분명해서 테스트할 수 있는지")
     ambiguity: str = Field("", description="testable=False 일 때 모호한 이유")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _ignore_nulls(cls, data):
+        return _drop_nulls(data)
+
     @field_validator("id")
     @classmethod
     def _check_id(cls, v: str) -> str:
@@ -74,6 +86,11 @@ class TestCase(BaseModel):
     expected_result: str = Field(min_length=1)
     priority: Priority = Priority.MEDIUM
     test_type: TestType = TestType.POSITIVE
+
+    @model_validator(mode="before")
+    @classmethod
+    def _ignore_nulls(cls, data):
+        return _drop_nulls(data)
 
     @field_validator("tc_id")
     @classmethod

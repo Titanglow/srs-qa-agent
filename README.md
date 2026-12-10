@@ -95,6 +95,16 @@ python -m srs_qa_agent data/samples/ko/library_loan_srs.md
 # -> outputs/library_loan_srs_tc.xlsx (TestCases / Requirements / RunLog 시트)
 ```
 
+설치 후 다시 실행할 때 (Windows cmd):
+
+```bat
+cd %USERPROFILE%\srs-qa-agent
+.venv\Scripts\activate
+git pull
+python -m srs_qa_agent data\samples\ko\library_loan_srs.md -c config\local.yaml
+explorer outputs
+```
+
 Mock 모드는 파이프라인 동작 확인용입니다. 제목 줄의 요구사항 ID를 정규식으로 읽고 요구사항마다 `[MOCK]` 표시가 붙은 TC 1개만 만듭니다. ID가 없는 문서(예: `video_search.md`)는 Mock 모드에서 "추출된 요구사항 없음"으로 실패하는데, 이는 의도된 동작입니다.
 
 ### 설정

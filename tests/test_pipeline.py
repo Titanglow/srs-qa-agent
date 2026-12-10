@@ -119,3 +119,31 @@ def test_long_document_is_split_by_num_ctx(tmp_path):
     llm = MockLLM({"extract": {"requirements": []}})
     run_pipeline(_cfg(num_ctx=4096, reserve_output_tokens=1024), llm, _doc(tmp_path, text))
     assert len([c for c in llm.calls if c[0] == "extract"]) > 1
+
+
+def test_null_optional_fields_are_accepted(tmp_path):
+    """qwen2.5:7b가 ambiguity/source_section을 null로 보낸 실제 사례."""
+    llm = MockLLM({
+        "extract": {"requirements": [
+            {"id": "FR-01", "title": "a", "description": "a", "testable": True,
+             "ambiguity": None, "source_section": None, "priority": None},
+        ]},
+        "generate": {"test_cases": [{**TC, "preconditions": None, "priority": None}]},
+    })
+    state = run_pipeline(_cfg(), llm, _doc(tmp_path))
+    assert state["status"] == "ok"
+    assert state["requirements"][0].ambiguity == ""
+    assert state["test_cases"][0].preconditions == ""
+
+
+def test_extract_schema_errors_make_run_partial(tmp_path):
+    llm = MockLLM({
+        "extract": {"requirements": [
+            {"id": "FR-01", "title": "ok", "description": "ok"},
+            {"id": "FR-02", "title": "", "description": "bad"},
+        ]},
+        "generate": {"test_cases": [TC]},
+    })
+    state = run_pipeline(_cfg(), llm, _doc(tmp_path))
+    assert state["status"] == "partial"
+    assert any(i.message.startswith("FR-02:") for i in state["issues"])
