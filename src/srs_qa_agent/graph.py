@@ -115,6 +115,7 @@ def build_graph(config: AppConfig, llm: LLMClient):
         system = extract_system(state["language"])
         found: list[Requirement] = []
         failed_chunks = 0
+        schema_errors = 0
 
         for i, chunk in enumerate(chunks, 1):
             target = f"chunk {i}/{len(chunks)}"
@@ -134,6 +135,7 @@ def build_graph(config: AppConfig, llm: LLMClient):
                 continue
             for item in items:
                 if not isinstance(item, dict):
+                    schema_errors += 1
                     issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
                                            message=f"요구사항 항목이 객체가 아닙니다: {item!r:.80}"))
                     continue
@@ -142,8 +144,10 @@ def build_graph(config: AppConfig, llm: LLMClient):
                 try:
                     found.append(Requirement.model_validate(item))
                 except ValidationError as exc:
+                    schema_errors += 1
+                    label = item["id"] if item["id"] != "TMP-9999" else str(item.get("title", ""))[:30]
                     issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
-                                           message=_validation_summary(exc)))
+                                           message=f"{label}: {_validation_summary(exc)}"))
 
         if failed_chunks == len(chunks):
             issues.append(RunIssue(stage="extract", kind="llm_error",
@@ -156,7 +160,7 @@ def build_graph(config: AppConfig, llm: LLMClient):
                                    message="추출된 요구사항이 없습니다"))
             return {"status": "failed", "issues": issues, "llm_calls": calls, "requirements": []}
 
-        status: Status = "partial" if failed_chunks else "running"
+        status: Status = "partial" if failed_chunks or schema_errors else "running"
         return {"requirements": requirements, "issues": issues, "llm_calls": calls, "status": status}
 
     def generate(state: PipelineState) -> dict[str, Any]:
