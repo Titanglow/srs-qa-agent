@@ -90,12 +90,32 @@ def test_ollama_invalid_json_is_failure():
     assert exc.value.attempts == 3
 
 
-def test_ollama_http_error_is_failure():
-    def handler(request):
-        return httpx.Response(500, text="model not found")
+def test_ollama_server_error_is_retried_then_fails():
+    calls = {"n": 0}
 
-    with pytest.raises(LLMError):
+    def handler(request):
+        calls["n"] += 1
+        return httpx.Response(500, text="internal error")
+
+    with pytest.raises(LLMError) as exc:
         _client(handler).complete_json("t", "s", "u")
+    assert calls["n"] == 3
+    assert "HTTP 500" in exc.value.last_error
+
+
+def test_ollama_model_not_found_is_not_retried_and_explains():
+    calls = {"n": 0}
+
+    def handler(request):
+        calls["n"] += 1
+        return httpx.Response(404, json={"error": "model 'm' not found"})
+
+    with pytest.raises(LLMError) as exc:
+        _client(handler).complete_json("t", "s", "u")
+    assert calls["n"] == 1
+    assert exc.value.attempts == 1
+    assert "model 'm' not found" in str(exc.value)
+    assert "ollama list" in str(exc.value)
 
 
 def test_prompt_too_long_rejected_before_call():

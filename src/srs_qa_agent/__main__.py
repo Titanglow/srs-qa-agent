@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         counts = Counter(f"{i.stage}/{i.kind}" for i in issues)
         print("문제: " + ", ".join(f"{k} {v}건" for k, v in counts.items()))
         for i in issues[:5]:
-            print(f"  - [{i.stage}] {i.target} {i.kind}: {i.message[:120]}")
+            print(f"  - [{i.stage}] {i.target} {i.kind}: {i.message[:300]}")
     if status != "failed":
         print(f"엑셀: {output}")
     return 1 if status == "failed" else 0
