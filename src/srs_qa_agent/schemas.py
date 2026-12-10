@@ -168,3 +168,4 @@ class LLMCallRecord(BaseModel):
     ok: bool
     attempts: int = 0
     elapsed_s: float = 0.0
+    round: int = 0  # 0 = 첫 생성, 1 이상 = 재생성 회차

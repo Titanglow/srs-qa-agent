@@ -36,7 +36,7 @@ class LLMConfig(BaseModel):
 class PipelineConfig(BaseModel):
     max_regen_rounds: int = Field(2, ge=0)
     min_coverage: float = Field(1.0, ge=0, le=1)
-    duplicate_similarity: float = Field(0.85, ge=0, le=1)
+    duplicate_similarity: float = Field(0.9, ge=0, le=1)
 
 
 class AppConfig(BaseModel):

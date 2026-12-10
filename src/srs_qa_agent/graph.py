@@ -1,10 +1,14 @@
-"""LangGraph 파이프라인 (2단계: 직선 흐름).
+"""LangGraph 파이프라인.
 
-load -> extract -> generate -> export
+load -> extract -> generate -> validate -> export
+                       ^             |
+                       +-------------+  기준 미달이고 재생성 횟수가 남았으면 부족한 요구사항만 다시 생성
 
 - LLM 호출이 실패하면 RunIssue로 기록하고, 결과를 지어내지 않는다.
 - 문서 로딩이나 요구사항 추출이 전부 실패하면 status="failed"로 즉시 끝낸다.
-- 일부 요구사항의 TC 생성만 실패하면 status="partial"로 끝까지 진행하고 실패 목록을 남긴다.
+- validate는 중복 TC를 지우고 커버리지를 계산해, TC가 없거나 예외 케이스가 없는 요구사항만
+  다시 생성하게 한다 (pipeline.max_regen_rounds 회까지).
+- 재생성 후에도 TC가 없는 요구사항이 남으면 status="partial".
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from .prompts import (
     extract_user_prompt,
     generate_system,
     generate_user_prompt,
+    regenerate_user_prompt,
 )
 from .schemas import (
     LLMCallRecord,
@@ -37,6 +42,7 @@ from .schemas import (
     make_tc_id,
     normalize_req_id,
 )
+from .validation import check_coverage, find_duplicates
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +61,10 @@ class PipelineState(TypedDict, total=False):
     issues: list[RunIssue]
     llm_calls: list[LLMCallRecord]
     status: Status
+    regen_round: int
+    regen_targets: Optional[dict[str, list[str]]]  # None이면 첫 생성 (모든 testable 요구사항)
+    seq_counter: dict[str, int]
+    validation_rounds: list[dict[str, Any]]
     started_at: float
     elapsed_s: float
 
@@ -69,7 +79,7 @@ def chunk_char_budget(config: AppConfig) -> int:
 
 
 def _call(llm: LLMClient, task: str, target: str, system: str, user: str,
-          calls: list[LLMCallRecord], label: str | None = None):
+          calls: list[LLMCallRecord], label: str | None = None, round_no: int = 0):
     label = label or target
     log.info("[%s] %s 요청 중...", task, label)
     started = time.perf_counter()
@@ -78,13 +88,13 @@ def _call(llm: LLMClient, task: str, target: str, system: str, user: str,
     except LLMError as exc:
         elapsed = time.perf_counter() - started
         calls.append(LLMCallRecord(task=task, target=target, ok=False, attempts=exc.attempts,
-                                   elapsed_s=elapsed))
+                                   elapsed_s=elapsed, round=round_no))
         log.warning("[%s] %s 실패 (%.1f초, %d회 시도): %s", task, label, elapsed, exc.attempts,
                     exc.last_error or exc)
         raise
     elapsed = time.perf_counter() - started
     calls.append(LLMCallRecord(task=task, target=target, ok=True, attempts=resp.attempts,
-                               elapsed_s=elapsed))
+                               elapsed_s=elapsed, round=round_no))
     log.info("[%s] %s 완료 (%.1f초, %d회 시도)", task, label, elapsed, resp.attempts)
     return resp
 
@@ -166,62 +176,122 @@ def build_graph(config: AppConfig, llm: LLMClient):
     def generate(state: PipelineState) -> dict[str, Any]:
         issues = list(state.get("issues", []))
         calls = list(state.get("llm_calls", []))
-        test_cases: list[TestCase] = []
-        failed = False
+        test_cases = list(state.get("test_cases", []))
+        seq_counter = dict(state.get("seq_counter", {}))
         language = state["language"]
         system = generate_system(language)
+        round_no = state.get("regen_round", 0)
+        targets = state.get("regen_targets")
+        stage = "generate" if targets is None else "regenerate"
 
-        total = len(state["requirements"])
-        for n, req in enumerate(state["requirements"], 1):
-            label = f"{req.id} ({n}/{total})"
-            if not req.testable:
-                issues.append(RunIssue(stage="generate", target=req.id, kind="skipped",
-                                       message=f"모호한 요구사항이라 TC를 만들지 않았습니다: {req.ambiguity}"))
-                continue
+        if targets is None:
+            todo = []
+            for req in state["requirements"]:
+                if req.testable:
+                    todo.append(req)
+                else:
+                    issues.append(RunIssue(stage="generate", target=req.id, kind="skipped",
+                                           message=f"모호한 요구사항이라 TC를 만들지 않았습니다: {req.ambiguity}"))
+        else:
+            todo = [r for r in state["requirements"] if r.id in targets]
+            log.info("재생성 %d회차: %d개 요구사항 (%s)", round_no, len(todo), ", ".join(r.id for r in todo))
+
+        for n, req in enumerate(todo, 1):
+            prefix = "" if targets is None else f"재생성 {round_no}회차 "
+            label = f"{prefix}{req.id} ({n}/{len(todo)})"
+            if targets is None:
+                user = generate_user_prompt(req)
+            else:
+                existing = [tc.title for tc in test_cases if req.id in tc.req_ids]
+                user = regenerate_user_prompt(req, language, targets[req.id], existing)
             try:
-                resp = _call(llm, "generate", req.id, system, generate_user_prompt(req), calls,
-                             label=label)
+                resp = _call(llm, "generate", req.id, system, user, calls, label=label, round_no=round_no)
             except LLMError as exc:
-                failed = True
-                issues.append(RunIssue(stage="generate", target=req.id, kind="llm_error", message=str(exc)))
+                issues.append(RunIssue(stage=stage, target=req.id, kind="llm_error", message=str(exc)))
                 continue
 
             items = resp.data.get("test_cases")
             if not isinstance(items, list) or not items:
-                failed = True
-                issues.append(RunIssue(stage="generate", target=req.id, kind="schema_error",
+                issues.append(RunIssue(stage=stage, target=req.id, kind="schema_error",
                                        message="응답에 test_cases 목록이 없거나 비어 있습니다"))
                 continue
 
-            seq = 0
             for item in items:
                 if not isinstance(item, dict):
-                    issues.append(RunIssue(stage="generate", target=req.id, kind="schema_error",
+                    issues.append(RunIssue(stage=stage, target=req.id, kind="schema_error",
                                            message="TC 항목이 객체가 아닙니다"))
                     continue
-                if seq >= 99:
+                seq = seq_counter.get(req.id, 0) + 1
+                if seq > 99:
                     break
-                data = {**item, "tc_id": make_tc_id(req.id, seq + 1), "req_ids": [req.id]}
+                data = {**item, "tc_id": make_tc_id(req.id, seq), "req_ids": [req.id]}
                 data.setdefault("priority", req.priority.value)
                 try:
                     tc = TestCase.model_validate(data)
                 except ValidationError as exc:
-                    issues.append(RunIssue(stage="generate", target=req.id, kind="schema_error",
+                    issues.append(RunIssue(stage=stage, target=req.id, kind="schema_error",
                                            message=_validation_summary(exc)))
                     continue
                 text = " ".join([tc.title, tc.preconditions, *tc.steps, tc.expected_result])
                 problem = language_problem(text, language)
                 if problem:
-                    issues.append(RunIssue(stage="generate", target=req.id, kind="language_error",
+                    issues.append(RunIssue(stage=stage, target=req.id, kind="language_error",
                                            message=f"{problem} (제목: {tc.title[:40]})"))
                     continue
+                seq_counter[req.id] = seq
                 test_cases.append(tc)
-                seq += 1
-            if seq == 0:
-                failed = True
 
-        status: Status = "partial" if failed or state.get("status") == "partial" else "ok"
-        return {"test_cases": test_cases, "issues": issues, "llm_calls": calls, "status": status}
+        return {"test_cases": test_cases, "issues": issues, "llm_calls": calls,
+                "seq_counter": seq_counter}
+
+    def validate(state: PipelineState) -> dict[str, Any]:
+        issues = list(state.get("issues", []))
+        round_no = state.get("regen_round", 0)
+        pipeline = config.pipeline
+
+        dups = find_duplicates(state.get("test_cases", []), pipeline.duplicate_similarity)
+        removed = {id(d.removed) for d in dups}
+        for d in dups:
+            issues.append(RunIssue(stage="validate", target=d.removed.tc_id, kind="duplicate",
+                                   message=f"{d.kept.tc_id}와 유사도 {d.score:.2f}로 중복이라 제외했습니다"))
+        test_cases = [tc for tc in state.get("test_cases", []) if id(tc) not in removed]
+
+        report = check_coverage(state["requirements"], test_cases)
+        summary = {
+            "round": round_no,
+            "tc_count": len(test_cases),
+            "duplicates_removed": len(dups),
+            "coverage": round(report.ratio, 3),
+            "gaps": {g.req_id: g.reason for g in report.gaps},
+            "type_counts": report.type_counts,
+        }
+        rounds = list(state.get("validation_rounds", [])) + [summary]
+        log.info("검증 %d회차: TC %d개, 중복 제거 %d개, 커버리지 %.0f%%, 보완 필요 %d개",
+                 round_no, len(test_cases), len(dups), report.ratio * 100, len(report.gaps))
+
+        needs_regen = bool(report.gaps) and (
+            report.ratio < pipeline.min_coverage or any(g.reason == "no_negative" for g in report.gaps)
+        )
+        if needs_regen and round_no < pipeline.max_regen_rounds:
+            targets: dict[str, list[str]] = {}
+            for g in report.gaps:
+                targets.setdefault(g.req_id, []).append(g.reason)
+            return {"test_cases": test_cases, "issues": issues, "validation_rounds": rounds,
+                    "regen_targets": targets, "regen_round": round_no + 1}
+
+        # 최종 판정
+        for g in report.gaps:
+            kind = "coverage_gap" if g.reason == "no_tc" else "coverage_warning"
+            issues.append(RunIssue(stage="validate", target=g.req_id, kind=kind,
+                                   message=f"재생성 {round_no}회 후에도 {g.message}"))
+        status: Status = "partial" if (
+            state.get("status") == "partial" or any(g.reason == "no_tc" for g in report.gaps)
+        ) else "ok"
+        return {"test_cases": test_cases, "issues": issues, "validation_rounds": rounds,
+                "regen_targets": None, "status": status}
+
+    def after_validate(state: PipelineState) -> str:
+        return "regenerate" if state.get("regen_targets") else "export"
 
     def export(state: PipelineState) -> dict[str, Any]:
         elapsed = time.perf_counter() - state.get("started_at", time.perf_counter())
@@ -239,6 +309,7 @@ def build_graph(config: AppConfig, llm: LLMClient):
                     "LLM": f"{config.llm.provider} / {config.llm.model if config.llm.provider != 'mock' else 'mock'}",
                     "상태": state.get("status", ""),
                     "소요 시간(초)": round(elapsed, 2),
+                    **_validation_meta(state),
                 },
             )
         except OSError as exc:
@@ -254,13 +325,28 @@ def build_graph(config: AppConfig, llm: LLMClient):
     g.add_node("load", load)
     g.add_node("extract", extract)
     g.add_node("generate", generate)
+    g.add_node("validate", validate)
     g.add_node("export", export)
     g.add_edge(START, "load")
     g.add_conditional_edges("load", stop_if_failed, {"next": "extract", "end": END})
     g.add_conditional_edges("extract", stop_if_failed, {"next": "generate", "end": END})
-    g.add_edge("generate", "export")
+    g.add_edge("generate", "validate")
+    g.add_conditional_edges("validate", after_validate, {"regenerate": "generate", "export": "export"})
     g.add_edge("export", END)
     return g.compile()
+
+
+def _validation_meta(state: PipelineState) -> dict[str, Any]:
+    rounds = state.get("validation_rounds", [])
+    if not rounds:
+        return {}
+    first, last = rounds[0], rounds[-1]
+    return {
+        "재생성 횟수": last["round"],
+        "중복 제거(누적)": sum(r["duplicates_removed"] for r in rounds),
+        "커버리지(첫 생성 → 최종)": f"{first['coverage']:.0%} → {last['coverage']:.0%}",
+        "TC 유형": ", ".join(f"{k} {v}" for k, v in last["type_counts"].items()),
+    }
 
 
 def _assign_ids(found: list[Requirement], issues: list[RunIssue]) -> list[Requirement]:
@@ -297,6 +383,10 @@ def run_pipeline(
         "requirements": [],
         "test_cases": [],
         "status": "running",
+        "regen_round": 0,
+        "regen_targets": None,
+        "seq_counter": {},
+        "validation_rounds": [],
         "started_at": time.perf_counter(),
     }
     final = graph.invoke(initial)
