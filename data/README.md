@@ -17,4 +17,12 @@
 
 - 출처: Ferrari, A., Spagnolo, G. O., & Gnesi, S. (2017). *PURE: A Dataset of Public Requirements Documents.* IEEE RE 2017. Zenodo: https://zenodo.org/records/1414117
 - 라이선스: CC BY 4.0
-- 이 중 2~3개 문서를 골라 마크다운으로 변환해 사용합니다. 변환 시 원문 출처와 파일명을 각 파일 상단에 표기합니다.
+- 데이터셋의 XML 버전(`requirements-xml.zip`)에서 3개를 골라 [`scripts/pure_xml_to_md.py`](../scripts/pure_xml_to_md.py)로 마크다운으로 변환했습니다. 각 파일 상단에 출처를 표기했고 본문은 수정하지 않았습니다(원문의 띄어쓰기 오류 등도 그대로 둠).
+
+| 파일 | 원본 | 분야 | 고른 이유 |
+|---|---|---|---|
+| `themas.md` | 1998 - themas.xml | 건물 냉난방 제어 | 전통적인 IEEE 830 구조, "shall" 문장과 SRS-xxx 번호가 섹션 제목 안에 있음 |
+| `keepass.md` | 2008 - keepass.xml | 데스크톱 비밀번호 관리자 | `REQ-n` 형식의 명시적 요구사항 ID가 있음 |
+| `video_search.md` | 2009 - video search.xml | 웹 검색 서비스 | 짧고 요구사항 ID가 없음, "shall" 대신 must/should/will 사용 |
+
+요구사항을 표기하는 방식이 서로 달라서, 추출 단계가 형식에 따라 얼마나 흔들리는지 비교할 수 있습니다.
