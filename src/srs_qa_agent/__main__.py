@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from collections import Counter
 from pathlib import Path
@@ -17,16 +18,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("input", help="SRS 문서 (.md / .txt)")
     parser.add_argument("-o", "--output", help="결과 엑셀 경로 (기본: outputs/<입력이름>_tc.xlsx)")
     parser.add_argument("-c", "--config", help="추가 설정 YAML (기본: config/default.yaml)")
+    parser.add_argument("-q", "--quiet", action="store_true", help="진행 상황 출력 끄기")
     args = parser.parse_args(argv)
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
+    logging.basicConfig(
+        level=logging.WARNING if args.quiet else logging.INFO,
+        format="%(asctime)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
     config = load_config(args.config)
     output = args.output or str(Path("outputs") / f"{Path(args.input).stem}_tc.xlsx")
     llm = create_llm(config.llm)
     model = "mock" if config.llm.provider == "mock" else config.llm.model
-    print(f"입력: {args.input}  |  LLM: {config.llm.provider} / {model}")
+    print(f"입력: {args.input}  |  LLM: {config.llm.provider} / {model}  |  "
+          f"num_ctx {config.llm.num_ctx}, 타임아웃 {config.llm.timeout_s:.0f}초, 재시도 {config.llm.max_retries}회")
 
     state = run_pipeline(config, llm, args.input, output)
 

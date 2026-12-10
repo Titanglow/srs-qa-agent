@@ -10,7 +10,7 @@ llm:
   max_retries: 2            # 실패 시 재시도 횟수 (총 시도 = 1 + max_retries)
   temperature: 0.2
   chars_per_token: 2.0      # 프롬프트 길이 추정용. 한국어 기준으로 보수적으로 잡음
-  reserve_output_tokens: 2048  # 응답용으로 남겨 둘 토큰 수
+  reserve_output_tokens: 2048  # 응답용으로 남겨 둘 토큰 수 (= 응답 길이 상한 num_predict)
 
 pipeline:
   max_regen_rounds: 2           # 검증 기준 미달 시 최대 재생성 횟수

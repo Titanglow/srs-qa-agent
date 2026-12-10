@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any
 
@@ -11,6 +12,8 @@ import httpx
 from ..config import LLMConfig
 from .base import LLMError, LLMResponse, check_prompt_budget
 
+
+log = logging.getLogger(__name__)
 
 # 요청 자체가 잘못된 경우(모델 없음, 잘못된 요청 등)는 다시 보내도 같은 결과라 재시도하지 않는다.
 NON_RETRYABLE_STATUS = {400, 401, 403, 404, 405, 413, 422}
@@ -55,6 +58,8 @@ class OllamaLLM:
             "stream": False,
             "options": {
                 "num_ctx": self.config.num_ctx,
+                # 응답 길이 상한. JSON 모드에서 모델이 끝없이 공백을 출력하는 경우를 막는다.
+                "num_predict": self.config.reserve_output_tokens,
                 "temperature": self.config.temperature,
             },
         }
@@ -107,7 +112,10 @@ class OllamaLLM:
                     except (KeyError, TypeError, ValueError) as exc:  # JSONDecodeError ⊂ ValueError
                         last_error = f"잘못된 응답 형식 ({type(exc).__name__}: {exc})"
             if attempt < total_attempts:
-                self._sleep(min(2 ** (attempt - 1), 8))
+                wait = min(2 ** (attempt - 1), 8)
+                log.warning("[%s] 시도 %d/%d 실패, %d초 후 재시도: %s",
+                            task, attempt, total_attempts, wait, last_error)
+                self._sleep(wait)
 
         raise LLMError(
             f"[{task}] Ollama 호출 실패 ({total_attempts}회 시도, 모델 {cfg.model}): {last_error}",
