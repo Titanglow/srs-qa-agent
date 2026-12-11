@@ -143,11 +143,13 @@ flowchart LR
 
 ## 화면
 
-![Streamlit 화면 (Mock 모드)](docs/images/streamlit_mock.png)
+![Streamlit 화면: gemma4:12b로 도서관 샘플 실행, 63초, 요구사항 14개, TC 49개, 커버리지 100%](docs/images/streamlit_gemma4.png)
+
+`gemma4:12b`, RTX 4080에서 도서관 샘플을 실행한 화면입니다(63초, 요구사항 14개, TC 49개, 커버리지 100%).
 
 ```bash
 pip install -e ".[ui]"
-streamlit run app/streamlit_app.py
+python -m streamlit run app/streamlit_app.py
 ```
 
 문서를 올리거나 샘플을 고르고, 사이드바에서 Mock/Ollama와 모델(설치된 Ollama 모델 목록을 자동으로 읽음), num_ctx, 재생성 횟수, 중복 기준을 바꿔 실행합니다. 진행 로그가 실시간으로 표시되고, 결과 표와 엑셀 다운로드를 제공합니다.
