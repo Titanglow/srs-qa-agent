@@ -1,6 +1,6 @@
 """모델 비교 실험: 모델 × 문서 × 재생성 on/off 조합을 돌려 지표를 표로 남긴다.
 
-    python -m srs_qa_agent.benchmark --models qwen2.5:7b qwen2.5:1.5b \
+    python -m srs_qa_agent.benchmark --models gemma4:12b gemma4:e4b \
         --docs data/samples/ko/library_loan_srs.md -c config/local.yaml
 
 결과는 outputs/benchmark/results.jsonl 에 조합이 끝날 때마다 한 줄씩 추가된다.

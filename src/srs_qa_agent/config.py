@@ -23,7 +23,7 @@ ENV_CONFIG_PATH = "SRS_QA_CONFIG"
 
 class LLMConfig(BaseModel):
     provider: Literal["mock", "ollama"] = "mock"
-    model: str = "qwen2.5:7b"
+    model: str = "gemma4:12b"
     base_url: str = "http://localhost:11434"
     num_ctx: int = Field(8192, gt=0)
     timeout_s: float = Field(120, gt=0)
