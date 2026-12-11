@@ -113,3 +113,31 @@ def test_cli_with_mock(tmp_path, capsys):
     assert main(["--models", "mock", "--docs", "data/samples/ko/library_loan_srs.md",
                  "-o", str(tmp_path)]) == 0
     assert "| mock | library_loan_srs | on |" in capsys.readouterr().out
+
+
+def test_failed_runs_keep_error_and_are_retried(tmp_path):
+    doc = tmp_path / "srs.md"
+    doc.write_text(DOC, encoding="utf-8")
+    from srs_qa_agent.llm import LLMError
+
+    def broken(llm_config):
+        return MockLLM({"extract": LLMError("HTTP 404: model 'x' not found", attempts=1, last_error="404")})
+
+    out = tmp_path / "bench"
+    rows = run_benchmark(AppConfig(), ["x"], [str(doc)], out, llm_factory=broken)
+    assert rows[0]["status"] == "failed"
+    assert "404" in rows[0]["errors"][0]
+    assert "실패 원인" in (out / "results.md").read_text(encoding="utf-8")
+
+    def fixed(llm_config):
+        return MockLLM({
+            "extract": {"requirements": [{"id": "FR-01", "title": "로그인", "description": "잠금"}]},
+            "generate": {"test_cases": [
+                {"title": "a", "steps": ["s"], "expected_result": "e", "test_type": "positive"},
+                {"title": "b", "steps": ["t"], "expected_result": "f", "test_type": "negative"},
+            ]},
+        })
+
+    # 실패한 조합은 다시 실행하고, 표에는 새 결과 하나만 남는다
+    rows = run_benchmark(AppConfig(), ["x"], [str(doc)], out, llm_factory=fixed)
+    assert len(rows) == 1 and rows[0]["status"] != "failed"

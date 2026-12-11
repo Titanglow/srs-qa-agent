@@ -156,7 +156,7 @@ explorer outputs
 
 ```bat
 python -m srs_qa_agent.benchmark -c config\local.yaml --machine RTX4080 --with-no-regen ^
-  --models qwen2.5:7b llama3.1:8b qwen2.5:1.5b ^
+  --models qwen2.5:7b qwen3.5:9b llama3.1:8b gemma4:12b qwen2.5:1.5b gemma4:e4b ^
   --docs data\samples\ko\library_loan_srs.md data\samples\ko\meeting_room_srs.md
 type outputs\benchmark\results.md
 ```
@@ -177,6 +177,8 @@ $env:SRS_QA_CONFIG="config/local.yaml"   # PowerShell
 ```
 
 개별 값은 환경변수로도 덮어쓸 수 있습니다: `SRS_QA_LLM__MODEL=qwen3:8b`, `SRS_QA_LLM__NUM_CTX=16384`.
+
+`think: false`(기본값)는 qwen3.5 같은 생각 모델이 답 전에 긴 추론을 하지 않게 합니다. 이 옵션을 지원하지 않는 모델에서 Ollama가 400을 돌려주면, 옵션을 빼고 한 번 다시 보낸 뒤 그 모델에는 계속 빼고 보냅니다.
 
 LLM 호출 관리:
 - 요청 전에 프롬프트 길이를 추정해 `num_ctx`를 넘으면 호출하지 않고 오류로 처리

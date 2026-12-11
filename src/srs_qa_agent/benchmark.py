@@ -109,6 +109,9 @@ def summarize_run(state: dict[str, Any], expected: list[str], source_text: str =
         "schema_errors": kinds.get("schema_error", 0),
         "language_errors": kinds.get("language_error", 0),
         "llm_errors": kinds.get("llm_error", 0),
+        # 실패 원인을 나중에 볼 수 있도록 오류 메시지 앞부분을 남긴다.
+        "errors": [f"[{i.stage}] {i.target} {i.kind}: {i.message[:300]}".replace("  ", " ")
+                   for i in issues if i.kind in ("llm_error", "io_error", "schema_error", "language_error")][:3],
     }
 
 
@@ -119,11 +122,12 @@ def run_key(model: str, doc: str, regen: bool) -> str:
 def load_results(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
-    rows = []
+    latest: dict[str, dict[str, Any]] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
-            rows.append(json.loads(line))
-    return rows
+            row = json.loads(line)
+            latest[row["key"]] = row  # 같은 조합을 다시 돌렸으면 마지막 결과만 쓴다
+    return list(latest.values())
 
 
 def run_benchmark(
@@ -139,7 +143,8 @@ def run_benchmark(
     out_dir.mkdir(parents=True, exist_ok=True)
     results_path = out_dir / "results.jsonl"
     rows = load_results(results_path)
-    done = {r["key"] for r in rows}
+    # 실패한 조합은 원인을 고친 뒤 다시 돌릴 수 있도록 건너뛰지 않는다.
+    done = {r["key"] for r in rows if r.get("status") != "failed"}
 
     combos = [(m, d, g) for m in models for d in docs for g in regen_options]
     for idx, (model, doc, regen) in enumerate(combos, start=1):
@@ -174,12 +179,14 @@ def run_benchmark(
         }
         with results_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        rows.append(row)
+        rows = [r for r in rows if r["key"] != key] + [row]
         done.add(key)
         log.info("(%d/%d) 완료: %s, %.0f초, 요구사항 재현율 %s, TC %d개",
                  idx, len(combos), row["status"], row["elapsed_s"],
                  "-" if row["extract_recall"] is None else f"{row['extract_recall']:.0%}",
                  row["test_cases"])
+        if row["status"] == "failed" and row["errors"]:
+            log.warning("    실패 원인: %s", row["errors"][0])
 
     (out_dir / "results.md").write_text(to_markdown(rows), encoding="utf-8")
     return rows
@@ -205,6 +212,11 @@ def to_markdown(rows: list[dict[str, Any]]) -> str:
             f"| {gaps} | {_pct(r.get('regen_fix_rate'))} | {sum(r.get('example_leaks', {}).values())} | {r['retries']} "
             f"| {r['schema_errors']}/{r['language_errors']} |"
         )
+    failed = [r for r in rows if r.get("status") == "failed" and r.get("errors")]
+    if failed:
+        lines += ["", "실패 원인 (첫 오류):", ""]
+        lines += [f"- {r['model']} / {Path(r['doc']).stem} / 재생성 {'on' if r['regen'] else 'off'}: "
+                  f"{r['errors'][0]}" for r in failed]
     return "\n".join(lines) + "\n"
 
 

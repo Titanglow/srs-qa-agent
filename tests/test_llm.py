@@ -57,6 +57,35 @@ def test_ollama_success_sends_num_ctx_and_json_format():
     assert seen["stream"] is False
     assert seen["options"]["num_ctx"] == 4096
     assert seen["options"]["num_predict"] == 2048  # reserve_output_tokens 기본값
+    assert seen["think"] is False  # 생각 모델의 추론 단계 끄기 (기본값)
+
+
+def test_ollama_think_none_is_not_sent():
+    seen = {}
+
+    def handler(request: httpx.Request):
+        seen.update(json.loads(request.content))
+        return _ok({"ok": True})
+
+    _client(handler, think=None).complete_json("t", "sys", "user")
+    assert "think" not in seen
+
+
+def test_ollama_drops_think_for_model_without_thinking():
+    bodies = []
+
+    def handler(request: httpx.Request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "think" in body:
+            return httpx.Response(400, json={"error": '"m" does not support thinking'})
+        return _ok({"ok": True})
+
+    llm = _client(handler)
+    assert llm.complete_json("t", "sys", "user").data == {"ok": True}
+    assert llm.complete_json("t", "sys", "user").data == {"ok": True}
+    # 처음 한 번만 400 을 받고, 그 뒤로는 think 없이 보낸다
+    assert ["think" in b for b in bodies] == [True, False, False]
 
 
 def test_ollama_retries_then_succeeds():

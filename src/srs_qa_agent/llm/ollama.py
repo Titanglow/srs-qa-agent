@@ -47,6 +47,8 @@ class OllamaLLM:
             transport=transport,
         )
         self._sleep = sleep
+        # 생각 기능이 없는 모델에 think 를 보내면 400 이 나는 Ollama 버전이 있어, 그때는 빼고 보낸다.
+        self._send_think = config.think is not None
         # 응답을 기다리는 동안 이 간격마다 깨어나 Ctrl+C 를 확인한다.
         self.poll_interval_s = 0.2
 
@@ -79,7 +81,7 @@ class OllamaLLM:
         return box["resp"]
 
     def _payload(self, system: str, user: str) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "model": self.config.model,
             "messages": [
                 {"role": "system", "content": system},
@@ -94,6 +96,9 @@ class OllamaLLM:
                 "temperature": self.config.temperature,
             },
         }
+        if self._send_think:
+            payload["think"] = self.config.think
+        return payload
 
     def complete_json(self, task: str, system: str, user: str) -> LLMResponse:
         cfg = self.config
@@ -111,6 +116,11 @@ class OllamaLLM:
         for attempt in range(1, total_attempts + 1):
             try:
                 resp = self._post(self._payload(system, user))
+                if (resp.status_code == 400 and self._send_think
+                        and "does not support thinking" in _error_detail(resp)):
+                    log.info("[%s] %s 는 think 옵션을 지원하지 않아 빼고 다시 보냅니다", task, cfg.model)
+                    self._send_think = False
+                    resp = self._post(self._payload(system, user))
             except httpx.ConnectError as exc:
                 last_error = f"ConnectError: {exc} (Ollama가 {cfg.base_url} 에서 실행 중인지 확인하세요)"
             except httpx.HTTPError as exc:
