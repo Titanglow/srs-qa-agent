@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-SAMPLES = sorted((Path(__file__).resolve().parents[1] / "data" / "samples" / "ko").glob("*.md"))
+_DATA = Path(__file__).resolve().parents[1] / "data" / "samples"
+SAMPLES = sorted(_DATA.glob("ko/*.md")) + sorted(_DATA.glob("en/*.md"))
 HEADING = re.compile(r"^#### ((?:FR|NFR)-\d{2}) ", re.MULTILINE)
 
 

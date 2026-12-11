@@ -1,0 +1,59 @@
+# English version of the library sample (data/samples/en/library_loan_srs_en.md).
+# Same test points as library_loan_srs.yaml, with English keywords. Matching ignores spaces and case.
+# NFR-01 ("quickly") has no points because the right answer is to mark it untestable.
+document: data/samples/en/library_loan_srs_en.md
+points:
+  FR-01:
+    - {id: login-ok, desc: login succeeds with valid member number and password, all: [[log in, login, logged in, sign in], [success, succeed, logged in, signed in, home, main]]}
+    - {id: lock-5, desc: account locked after 5 failed attempts, all: [[5 times, 5 failed, 5 consecutive, 5 wrong, 5 incorrect, 5 invalid, 5 unsuccessful, five, 5th], [lock]]}
+    - {id: below-4, desc: not locked after 4 failures, all: [[4 times, 4 failed, 4 consecutive, 4 wrong, 4 incorrect, 4 invalid, 4 unsuccessful, four, 4th]]}
+    - {id: lock-30m, desc: locked for 30 minutes, all: [[30 minute, 30 min, thirty minute]]}
+  FR-02:
+    - {id: by-title, desc: search by title, all: [[title]]}
+    - {id: by-author, desc: search by author, all: [[author]]}
+    - {id: by-isbn, desc: search by ISBN, all: [[isbn]]}
+    - {id: len-2, desc: 2-character term (minimum), all: [[2 char, 2-char, two char, 2 letter, 2-letter]]}
+    - {id: len-50, desc: 50-character term (maximum), all: [[50 char, 50-char, fifty char, 50 letter]]}
+    - {id: len-1, desc: 1-character term (below minimum), all: [[1 char, 1-char, one char, single char, 1 letter, 1-letter, single letter]]}
+    - {id: len-51, desc: 51-character term (above maximum), all: [[51 char, 51-char, 51 letter]]}
+    - {id: page-20, desc: 20 results per page, all: [[20 result, 20 per page, 20 item, 20 book, twenty]]}
+  FR-03:
+    - {id: fields, desc: publisher, shelf location and number of reservations shown, all: [[publisher], [location], [reservation]]}
+  FR-04:
+    - {id: due-date, desc: loan list with due dates, all: [[due date]]}
+    - {id: overdue-red, desc: overdue books at the top in red, all: [[red]]}
+  FR-05:
+    - {id: extend-7, desc: extended by 7 days, all: [[7 day, 7-day, seven day], [extend, extension]]}
+    - {id: has-reserver, desc: cannot extend a reserved book, all: [[reserv], [extend, extension]]}
+    - {id: overdue-member, desc: cannot extend with an overdue loan, all: [[overdue], [extend, extension]]}
+    - {id: only-once, desc: second extension refused, all: [[second, twice, again, already extended, more than once, 2nd]]}
+  FR-06:
+    - {id: reserve-ok, desc: reserving a book on loan succeeds, all: [[reserv], [success, succeed, confirm, complete]]}
+    - {id: max-3, desc: at most 3 reservations / 4th refused, all: [[3 reservation, 4th, fourth, three reservation, 3 book, 4 reservation]]}
+    - {id: duplicate, desc: same book cannot be reserved twice, all: [[same book, duplicate, twice, already reserved]]}
+    - {id: available-book, desc: available books cannot be reserved, all: [[available]]}
+  FR-07:
+    - {id: cancel-ok, desc: cancel own reservation, all: [[cancel]]}
+    - {id: queue-shift, desc: queue moves up one place, all: [[queue, move up, moves up, position, next member]]}
+  FR-08:
+    - {id: d-3, desc: 3 days before, all: [[3 days before, three days before, 3 days prior]]}
+    - {id: d-1, desc: 1 day before, all: [[1 day before, one day before, 1 day prior]]}
+    - {id: at-9, desc: 9:00 AM, all: [["9:00", 9 am, "09:00", 9am]]}
+    - {id: opt-out, desc: no notification when turned off, all: [[turned off, disabled, opt out, opted out, turn off, off]]}
+  FR-09:
+    - {id: notify, desc: notified immediately when available, all: [[notif], [immediate, available, returned]]}
+    - {id: expire-3d, desc: cancelled after 3 days, all: [[3 day, three day, 72 hour], [cancel]]}
+    - {id: next-user, desc: passes to the next member, all: [[next member, next in, next user, next person, next reserv]]}
+  FR-10:
+    - {id: notice, desc: suspension end date shown at login, all: [[suspension end, end date, ends, lifted, until]]}
+    - {id: period, desc: suspension length equals days overdue, all: [[days overdue, overdue days, number of days, as many days]]}
+  NFR-02:
+    - {id: tls, desc: TLS 1.2 or later, all: [[tls]]}
+    - {id: no-pw-screen, desc: password not shown on screen, all: [[screen, mask, display, shown], [password]]}
+    - {id: no-pw-log, desc: password not written to logs, all: [[log], [password]]}
+  NFR-03:
+    - {id: screen-reader, desc: screen reader, all: [[screen reader, voiceover, talkback]]}
+    - {id: font-200, desc: font size 200%, all: [["200%", 200 percent]]}
+  NFR-04:
+    - {id: availability, desc: monthly availability 99.5%, all: [["99.5"]]}
+    - {id: hours, desc: opening hours 09:00 to 22:00, all: [["09:00", "9:00", 9 am], ["22:00", 10 pm, "10:00 pm"]]}

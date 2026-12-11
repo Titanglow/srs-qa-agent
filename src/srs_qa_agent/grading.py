@@ -33,7 +33,8 @@ _SPACE = re.compile(r"\s+")
 _QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"|‘[^’]*’|“[^”]*”")
 _STEP_NO = re.compile(r"^\s*\d+[.)]\s*", re.MULTILINE)
 _NUMBER = re.compile(r"(?<![\d.])\d+(?:\.\d+)?")
-_COUNT_UNIT = re.compile(r"(\d+)\s*(?:회|번|권|건|개|명)")
+_COUNT_UNIT = re.compile(r"(\d+)\s*(?:회|번|권|건|개|명|consecutive|times|attempts|reservations|books|results)",
+                         re.IGNORECASE)
 _HEADING = re.compile(r"^#{2,6}\s+((?:FR|NFR|REQ)-\d+)\b.*$", re.MULTILINE)
 
 

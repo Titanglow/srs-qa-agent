@@ -14,6 +14,18 @@
 - 경계값(예: 검색어 2~50자, 예약 최대 3권, 예약 30분~4시간)을 일부러 넣어 경계값 TC 생성을 확인할 수 있게 했습니다.
 - **검증 불가능한 요구사항을 일부러 섞었습니다.** `library_loan_srs.md`의 NFR-01("빠르게 표시"), `meeting_room_srs.md`의 NFR-03("사용하기 쉬워야")은 기준 수치가 없어 테스트할 수 없습니다. 에이전트가 이런 요구사항을 "모호함"으로 표시하는지 확인하는 용도입니다.
 
+## 1-1. 영어판 (`samples/en/`)
+
+| 파일 | 내용 | 요구사항 수 |
+|---|---|---|
+| `library_loan_srs_en.md` | `ko/library_loan_srs.md`를 영어로 옮긴 문서. 요구사항 ID와 수치(경계값)가 같음 | 기능 10, 비기능 4 |
+
+같은 모델이 한국어 문서와 영어 문서에서 얼마나 다르게 동작하는지 비교하는 용도입니다. 수치가 같다는 것은 테스트로 확인합니다(`tests/test_grading.py`).
+
+## 1-2. 채점 정답 (`eval/`)
+
+샘플별로 "좋은 TC 세트라면 반드시 확인해야 할 테스트 포인트"를 적은 파일입니다. `python -m srs_qa_agent.grading`과 벤치마크가 이 파일로 채점합니다. 파일 이름은 샘플 파일 이름과 같습니다.
+
 ## 2. PURE 데이터셋 (`samples/pure/`)
 
 - 출처: Ferrari, A., Spagnolo, G. O., & Gnesi, S. (2017). *PURE: A Dataset of Public Requirements Documents.* IEEE RE 2017. Zenodo: https://zenodo.org/records/1414117
