@@ -1,0 +1,61 @@
+# 도서관 샘플(data/samples/ko/library_loan_srs.md)의 테스트 포인트 정답.
+# 요구사항마다 "좋은 TC 세트라면 반드시 확인해야 할 것"을 적었다.
+# all: 키워드 그룹 목록. 그룹마다 하나 이상이 TC 한 개의 텍스트(제목·사전조건·절차·기대결과)에 있어야 한다.
+#      공백은 무시하고 비교한다 ("5 회" = "5회"). 영문은 대소문자를 무시한다.
+# NFR-01("빠르게")은 기준이 모호해 TC를 만들지 않는 것이 정답이라 포인트가 없다.
+document: data/samples/ko/library_loan_srs.md
+points:
+  FR-01:
+    - {id: login-ok, desc: 올바른 회원번호·비밀번호로 로그인 성공, all: [[로그인], [성공, 완료, 정상]]}
+    - {id: lock-5, desc: 5회 연속 실패 시 잠금, all: [[5회, 다섯번], [잠]]}
+    - {id: below-4, desc: 4회 실패까지는 잠기지 않음 (경계 바로 아래), all: [[4회, 네번]]}
+    - {id: lock-30m, desc: 잠금 시간 30분, all: [[30분]]}
+  FR-02:
+    - {id: by-title, desc: 제목으로 검색, all: [[제목]]}
+    - {id: by-author, desc: 저자로 검색, all: [[저자]]}
+    - {id: by-isbn, desc: ISBN으로 검색, all: [[isbn]]}
+    - {id: len-2, desc: 검색어 2자 (최소), all: [[2자, 두글자, 2글자]]}
+    - {id: len-50, desc: 검색어 50자 (최대), all: [[50자, 50글자]]}
+    - {id: len-1, desc: 검색어 1자 (최소 미만), all: [[1자, 한글자, 1글자]]}
+    - {id: len-51, desc: 검색어 51자 (최대 초과), all: [[51자, 51글자]]}
+    - {id: page-20, desc: 한 페이지 20건, all: [[20건, 20개]]}
+  FR-03:
+    - {id: fields, desc: 출판사·소장 위치·예약 인원 수 표시, all: [[출판사], [위치], [예약인원, 예약자수, 예약인원수, 예약수]]}
+  FR-04:
+    - {id: due-date, desc: 대출 목록과 반납 예정일, all: [[반납예정일]]}
+    - {id: overdue-red, desc: 연체 도서 상단·빨간색, all: [[빨간, 빨강, 붉은, 적색]]}
+  FR-05:
+    - {id: extend-7, desc: 7일 연장 성공, all: [[7일], [연장]]}
+    - {id: has-reserver, desc: 예약자가 있으면 연장 불가, all: [[예약자, 예약된], [연장]]}
+    - {id: overdue-member, desc: 연체 중이면 연장 불가, all: [[연체], [연장]]}
+    - {id: only-once, desc: 1회만 연장 (두 번째 연장 불가), all: [[2회, 두번, 재연장, 추가연장, 이미연장, 1회연장된, 이미1회, 1회초과, 다시연장]]}
+  FR-06:
+    - {id: reserve-ok, desc: 대출 중인 도서 예약 성공, all: [[예약], [성공, 완료]]}
+    - {id: max-3, desc: 최대 3권 / 4권째 거부, all: [[3권, 4권, 4번째, 네번째, 세권]]}
+    - {id: duplicate, desc: 같은 도서 중복 예약 불가, all: [[중복, 이미예약]]}
+    - {id: available-book, desc: 대출 가능한 도서는 예약 불가, all: [[대출가능]]}
+  FR-07:
+    - {id: cancel-ok, desc: 본인 예약 취소, all: [[취소]]}
+    - {id: queue-shift, desc: 다음 순번 대기 순서가 당겨짐, all: [[순번, 대기순서, 순서, 대기열]]}
+  FR-08:
+    - {id: d-3, desc: 3일 전 알림, all: [[3일전]]}
+    - {id: d-1, desc: 1일 전 알림, all: [[1일전]]}
+    - {id: at-9, desc: 오전 9시, all: [[9시, "09:00"]]}
+    - {id: opt-out, desc: 알림 수신을 끈 회원에게는 보내지 않음, all: [[수신, 꺼, 끈, 거부, 비활성]]}
+  FR-09:
+    - {id: notify, desc: 반납되어 대출 가능해지면 즉시 알림, all: [[알림], [즉시, 도착, 대출가능, 반납]]}
+    - {id: expire-3d, desc: 3일 안에 대출하지 않으면 자동 취소, all: [[3일], [취소]]}
+    - {id: next-user, desc: 다음 예약자에게 넘어감, all: [[다음예약자, 다음순번, 다음대기, 다음사람, 다음회원]]}
+  FR-10:
+    - {id: notice, desc: 로그인 시 정지 해제 예정일 안내, all: [[해제]]}
+    - {id: period, desc: 정지 기간 = 연체 일수, all: [[연체일수, 연체기간, 연체한일수]]}
+  NFR-02:
+    - {id: tls, desc: TLS 1.2 이상 암호화, all: [[tls]]}
+    - {id: no-pw-screen, desc: 화면에 비밀번호 표시 안 함, all: [[화면, 마스킹, 표시], [비밀번호]]}
+    - {id: no-pw-log, desc: 로그에 비밀번호 기록 안 함, all: [[로그], [비밀번호]]}
+  NFR-03:
+    - {id: screen-reader, desc: 스크린 리더, all: [[스크린리더, 화면낭독, 보이스오버, voiceover, talkback]]}
+    - {id: font-200, desc: 글자 크기 200%, all: [["200%", 200퍼센트]]}
+  NFR-04:
+    - {id: availability, desc: 월 가용률 99.5%, all: [["99.5"]]}
+    - {id: hours, desc: 운영 시간 09:00~22:00, all: [["09:00", 9시], ["22:00", 22시, 오후10시]]}
