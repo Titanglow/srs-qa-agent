@@ -130,3 +130,38 @@ def test_prompt_too_long_rejected_before_call():
     with pytest.raises(PromptTooLongError):
         llm.complete_json("t", "", "가" * 1200)  # 추정 600 토큰 > 허용 500
     assert calls["n"] == 0
+
+
+def test_ollama_ctrl_c_interrupts_waiting_call_and_closes_client():
+    """응답 대기 중 Ctrl+C 가 들어오면 바로 중단되고 연결이 닫혀야 한다 (Windows 대응)."""
+    import _thread
+    import threading
+
+    release = threading.Event()
+
+    def handler(request):
+        release.wait(5)  # 오래 걸리는 CPU 추론 흉내
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    llm = _client(handler)
+    llm.poll_interval_s = 0.05
+    timer = threading.Timer(0.2, _thread.interrupt_main)
+    timer.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            llm.complete_json("extract", "sys", "user")
+        assert llm._client.is_closed
+    finally:
+        release.set()
+        timer.cancel()
+
+
+def test_cli_returns_130_on_ctrl_c(monkeypatch, capsys):
+    from srs_qa_agent import __main__ as cli
+
+    def boom(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "run_pipeline", boom)
+    assert cli.main(["data/samples/ko/library_loan_srs.md", "-q"]) == 130
+    assert "중단됨" in capsys.readouterr().out

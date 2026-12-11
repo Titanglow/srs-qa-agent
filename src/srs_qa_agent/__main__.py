@@ -39,7 +39,15 @@ def main(argv: list[str] | None = None) -> int:
     print(f"입력: {args.input}  |  LLM: {config.llm.provider} / {model}  |  "
           f"num_ctx {config.llm.num_ctx}, 타임아웃 {config.llm.timeout_s:.0f}초, 재시도 {config.llm.max_retries}회")
 
-    state = run_pipeline(config, llm, args.input, output)
+    try:
+        state = run_pipeline(config, llm, args.input, output)
+    except KeyboardInterrupt:
+        print("중단됨: Ctrl+C 로 실행을 멈췄습니다. 엑셀은 만들지 않았습니다.")
+        return 130
+    finally:
+        close = getattr(llm, "close", None)
+        if close:
+            close()
 
     status = state.get("status")
     calls = state.get("llm_calls", [])
