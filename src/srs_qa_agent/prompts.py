@@ -94,6 +94,14 @@ Rules:
 - Steps are concrete user or system actions; expected results are observable.
 - Write all text values in English."""
 
+# 프롬프트에 예시로만 넣은 문구. 원문에 없는데 결과에 나오면 모델이 예시를 베낀 것이다 (모델 비교 지표).
+EXAMPLE_PHRASES = (
+    "응답 시간 기준(초)",
+    "비밀번호 길이",
+    "좌석 예약",
+    "no response time threshold",
+)
+
 EXTRACT_SYSTEM = {"ko": EXTRACT_SYSTEM_KO, "en": EXTRACT_SYSTEM_EN}
 GENERATE_SYSTEM = {"ko": GENERATE_SYSTEM_KO, "en": GENERATE_SYSTEM_EN}
 
