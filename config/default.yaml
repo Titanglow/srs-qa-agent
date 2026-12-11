@@ -11,6 +11,7 @@ llm:
   temperature: 0.2
   chars_per_token: 2.0      # 프롬프트 길이 추정용. 한국어 기준으로 보수적으로 잡음
   reserve_output_tokens: 2048  # 응답용으로 남겨 둘 토큰 수 (= 응답 길이 상한 num_predict)
+  think: false              # 생각 모델(qwen3.5 등)의 추론 단계 끄기. 지원하지 않는 모델은 자동으로 이 값을 빼고 다시 보냄
 
 pipeline:
   max_regen_rounds: 2           # 검증 기준 미달 시 최대 재생성 횟수

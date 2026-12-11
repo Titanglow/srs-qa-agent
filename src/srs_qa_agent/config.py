@@ -31,6 +31,9 @@ class LLMConfig(BaseModel):
     temperature: float = Field(0.2, ge=0, le=2)
     chars_per_token: float = Field(2.0, gt=0)
     reserve_output_tokens: int = Field(2048, ge=0)
+    # 생각(thinking) 모델(qwen3 계열 등)이 답 전에 긴 추론을 하지 않게 한다.
+    # None 이면 Ollama 에 보내지 않고 모델 기본 동작을 따른다.
+    think: bool | None = False
 
 
 class PipelineConfig(BaseModel):
