@@ -124,6 +124,8 @@ python -m srs_qa_agent data\samples\ko\library_loan_srs.md -c config\local.yaml
 explorer outputs
 ```
 
+실행 중 `Ctrl + C`를 누르면 0.2초 안에 멈추고 Ollama 연결도 닫습니다. 이때 엑셀은 만들지 않고 종료 코드 130을 돌려줍니다.
+
 Mock 모드는 파이프라인 동작 확인용입니다. 제목 줄의 요구사항 ID를 정규식으로 읽고 요구사항마다 `[MOCK]` 표시가 붙은 TC 1개만 만듭니다. ID가 없는 문서(예: `video_search.md`)는 Mock 모드에서 "추출된 요구사항 없음"으로 실패하는데, 이는 의도된 동작입니다.
 
 ### 설정

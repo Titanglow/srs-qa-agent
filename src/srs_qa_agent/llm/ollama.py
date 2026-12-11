@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from typing import Any
 
@@ -46,6 +47,36 @@ class OllamaLLM:
             transport=transport,
         )
         self._sleep = sleep
+        # 응답을 기다리는 동안 이 간격마다 깨어나 Ctrl+C 를 확인한다.
+        self.poll_interval_s = 0.2
+
+    def _post(self, payload: dict[str, Any]) -> httpx.Response:
+        """요청은 작업 스레드에서 보내고, 호출한 스레드는 짧게 나눠 기다린다.
+
+        Windows 에서는 소켓을 읽는 중인 메인 스레드에 Ctrl+C 가 전달되지 않아
+        CPU 추론처럼 수십 분 걸리는 호출을 멈출 수 없었다. 짧은 join 사이사이에
+        KeyboardInterrupt 가 올라오면 연결을 닫아 Ollama 쪽 생성도 중단시킨다.
+        """
+        box: dict[str, Any] = {}
+
+        def worker() -> None:
+            try:
+                box["resp"] = self._client.post("/api/chat", json=payload)
+            except BaseException as exc:  # 호출한 스레드에서 다시 올린다
+                box["error"] = exc
+
+        thread = threading.Thread(target=worker, name="ollama-request", daemon=True)
+        thread.start()
+        try:
+            while thread.is_alive():
+                thread.join(self.poll_interval_s)
+        except KeyboardInterrupt:
+            log.warning("중단 요청을 받아 Ollama 연결을 닫습니다")
+            self.close()
+            raise
+        if "error" in box:
+            raise box["error"]
+        return box["resp"]
 
     def _payload(self, system: str, user: str) -> dict[str, Any]:
         return {
@@ -79,7 +110,7 @@ class OllamaLLM:
         started = time.perf_counter()
         for attempt in range(1, total_attempts + 1):
             try:
-                resp = self._client.post("/api/chat", json=self._payload(system, user))
+                resp = self._post(self._payload(system, user))
             except httpx.ConnectError as exc:
                 last_error = f"ConnectError: {exc} (Ollama가 {cfg.base_url} 에서 실행 중인지 확인하세요)"
             except httpx.HTTPError as exc:
