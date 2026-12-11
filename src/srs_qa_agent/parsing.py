@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-SUPPORTED_SUFFIXES = {".md", ".markdown", ".txt"}
+SUPPORTED_SUFFIXES = {".md", ".markdown", ".txt", ".docx"}
 _HEADING = re.compile(r"^#{1,6}\s", re.MULTILINE)
 
 
@@ -21,7 +21,10 @@ def load_document(path: str | Path) -> str:
         )
     if not path.is_file():
         raise DocumentError(f"파일이 없습니다: {path}")
-    text = path.read_text(encoding="utf-8-sig")
+    if path.suffix.lower() == ".docx":
+        text = docx_to_markdown(path)
+    else:
+        text = path.read_text(encoding="utf-8-sig")
     if not text.strip():
         raise DocumentError(f"빈 문서입니다: {path}")
     return text
@@ -70,3 +73,63 @@ def split_for_context(text: str, max_chars: int) -> list[str]:
     if current:
         chunks.append(current)
     return chunks
+
+
+_HEADING_STYLE = re.compile(r"^(?:heading|제목)\s*(\d)$", re.IGNORECASE)
+_LIST_STYLE = re.compile(r"list|목록", re.IGNORECASE)
+
+
+def _paragraph_md(paragraph) -> str:
+    text = paragraph.text.strip()
+    if not text:
+        return ""
+    style = (paragraph.style.name if paragraph.style is not None else "") or ""
+    if style.lower() == "title":
+        return f"# {text}"
+    m = _HEADING_STYLE.match(style.strip())
+    if m:
+        return f"{'#' * min(int(m.group(1)) + 1, 6)} {text}"
+    if _LIST_STYLE.search(style):
+        return f"- {text}"
+    return text
+
+
+def _table_md(table) -> str:
+    rows = []
+    for row in table.rows:
+        cells = [c.text.strip().replace("\n", " ").replace("|", "\\|") for c in row.cells]
+        rows.append("| " + " | ".join(cells) + " |")
+    if not rows:
+        return ""
+    width = len(table.rows[0].cells)
+    rows.insert(1, "|" + "---|" * width)
+    return "\n".join(rows)
+
+
+def docx_to_markdown(path: str | Path) -> str:
+    """Word 문서를 마크다운으로 바꾼다. 제목 스타일은 #, 목록은 -, 표는 마크다운 표로.
+
+    본문 순서(문단과 표가 섞인 순서)를 그대로 유지한다. 제목 1은 ##로 둬서
+    문서 제목(Title 스타일)이 #가 되도록 한다.
+    """
+    from docx import Document
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    try:
+        doc = Document(str(path))
+    except Exception as exc:  # python-docx는 손상된 파일에 여러 예외를 던진다
+        raise DocumentError(f"docx 파일을 열 수 없습니다: {path} ({type(exc).__name__}: {exc})") from exc
+
+    blocks: list[str] = []
+    for child in doc.element.body.iterchildren():
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "p":
+            md = _paragraph_md(Paragraph(child, doc))
+        elif tag == "tbl":
+            md = _table_md(Table(child, doc))
+        else:
+            continue
+        if md:
+            blocks.append(md)
+    return "\n\n".join(blocks)
