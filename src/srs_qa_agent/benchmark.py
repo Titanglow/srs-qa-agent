@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .config import AppConfig, load_config
+from .grading import grade, load_truth, truth_path_for
 from .graph import run_pipeline
 from .llm import create_llm
 from .parsing import load_document
@@ -177,6 +178,10 @@ def run_benchmark(
             "finished_at": time.strftime("%Y-%m-%d %H:%M"),
             **summarize_run(state, expected, source),
         }
+        truth = truth_path_for(doc)
+        if truth:
+            report = grade(state.get("test_cases", []), load_truth(truth), source)
+            row.update(report.as_dict())
         with results_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
         rows = [r for r in rows if r["key"] != key] + [row]
@@ -198,7 +203,7 @@ def _pct(v: float | None) -> str:
 
 def to_markdown(rows: list[dict[str, Any]]) -> str:
     head = ("| 모델 | 문서 | 재생성 | PC | 상태 | 시간(초) | 요구사항 재현율 | TC | 중복률 | "
-            "보완 필요 (첫→최종) | 재생성 해결률 | 예시 베끼기 | 재시도 | 스키마/언어 오류 |")
+            "보완 필요 (첫→최종) | 재생성 해결률 | 예시 베끼기 | 테스트 포인트 | 근거 없는 숫자 | 재시도 | 스키마/언어 오류 |")
     lines = [head, "|" + "---|" * (head.count("|") - 1)]
     for r in rows:
         gaps = "-" if r.get("gaps_first") is None else f"{r['gaps_first']} → {r['gaps_final']}"
@@ -209,7 +214,8 @@ def to_markdown(rows: list[dict[str, Any]]) -> str:
         lines.append(
             f"| {model} | {Path(r['doc']).stem} | {'on' if r['regen'] else 'off'} | {r.get('machine') or '-'} "
             f"| {r['status']} | {r['elapsed_s']:.0f} | {recall} | {r['test_cases']} | {_pct(r['duplicate_rate'])} "
-            f"| {gaps} | {_pct(r.get('regen_fix_rate'))} | {sum(r.get('example_leaks', {}).values())} | {r['retries']} "
+            f"| {gaps} | {_pct(r.get('regen_fix_rate'))} | {sum(r.get('example_leaks', {}).values())} "
+            f"| {_pct(r.get('point_recall'))} | {_pct(r.get('invented_rate'))} | {r['retries']} "
             f"| {r['schema_errors']}/{r['language_errors']} |"
         )
     failed = [r for r in rows if r.get("status") == "failed" and r.get("errors")]

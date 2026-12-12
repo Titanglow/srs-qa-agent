@@ -1,0 +1,56 @@
+# 회의실 예약 샘플(data/samples/ko/meeting_room_srs.md)의 테스트 포인트 정답. 형식은 library_loan_srs.yaml 참고.
+# NFR-03("사용하기 쉬워야")은 기준이 모호해 TC를 만들지 않는 것이 정답이라 포인트가 없다.
+document: data/samples/ko/meeting_room_srs.md
+points:
+  FR-01:
+    - {id: sso-ok, desc: SSO 계정으로 로그인, all: [[sso], [로그인]]}
+    - {id: retired, desc: 퇴사 계정은 로그인 불가, all: [[퇴사]]}
+  FR-02:
+    - {id: timeline-30, desc: 30분 단위 타임라인, all: [[30분]]}
+    - {id: today, desc: 오늘 날짜 조회, all: [[오늘, 당일]]}
+    - {id: max-4w, desc: 4주 뒤까지 조회 / 그 이후 불가, all: [[4주, 28일, 29일, 5주]]}
+  FR-03:
+    - {id: reserve-ok, desc: 빈 슬롯 예약 성공, all: [[예약], [성공, 완료]]}
+    - {id: min-30, desc: 최소 30분, all: [[30분]]}
+    - {id: max-4h, desc: 최대 4시간, all: [[4시간]]}
+    - {id: under-min, desc: 30분 미만 거부, all: [[29분, 20분, 15분, 10분, 30분미만]]}
+    - {id: over-max, desc: 4시간 초과 거부, all: [[4시간30분, 5시간, 4시간초과, 4시간1분, 4시간을초과, 4시간보다]]}
+    - {id: title-required, desc: 회의 제목 필수, all: [[제목]]}
+    - {id: overlap, desc: 겹치는 시간 예약 불가, all: [[겹, 중복, 이미예약]]}
+  FR-04:
+    - {id: change-ok, desc: 시간·회의실 변경, all: [[변경]]}
+    - {id: started, desc: 회의 시작 후에는 변경 불가, all: [[변경], [시작후, 시작된, 이미시작, 진행중, 지난]]}
+    - {id: rule, desc: 변경 후에도 FR-03 규칙 (시간 제한·겹침), all: [[변경], [4시간, 30분, 겹, 중복]]}
+  FR-05:
+    - {id: cancel-ok, desc: 본인 예약 취소, all: [[취소]]}
+    - {id: rebook, desc: 취소된 시간을 다른 직원이 즉시 예약, all: [[다른직원, 다른사용자, 다시예약, 재예약, 즉시예약, 예약가능]]}
+    - {id: started, desc: 시작 후에는 취소 불가, all: [[취소], [시작후, 시작된, 이미시작, 진행중, 지난]]}
+  FR-06:
+    - {id: weekly, desc: 매주 반복 예약, all: [[매주, 반복]]}
+    - {id: max-8, desc: 최대 8주 / 9주 거부, all: [[8주, 9주]]}
+    - {id: conflict, desc: 일부 겹치면 겹치는 날짜 표시·나머지만 예약 선택, all: [[겹, 이미예약, 중복]]}
+  FR-07:
+    - {id: window-start, desc: 시작 10분 전부터 체크인, all: [[10분전]]}
+    - {id: window-end, desc: 시작 후 15분까지 체크인, all: [[15분]]}
+    - {id: noshow, desc: 미체크인 시 자동 취소·반환, all: [[자동취소, 자동으로취소, 반환, 노쇼]]}
+  FR-08:
+    - {id: three, desc: 30일 내 노쇼 3회 이상, all: [[3회, 세번]]}
+    - {id: below, desc: 노쇼 2회는 제재 없음 (경계 바로 아래), all: [[2회, 두번]]}
+    - {id: seven, desc: 7일간 예약 금지, all: [[7일]]}
+    - {id: notice, desc: 제재 해제일 안내, all: [[해제]]}
+  FR-09:
+    - {id: ten-min, desc: 시작 10분 전 알림, all: [[10분전]]}
+    - {id: messenger, desc: 사내 메신저, all: [[메신저]]}
+  FR-10:
+    - {id: add, desc: 회의실 추가, all: [[추가, 등록]]}
+    - {id: edit, desc: 회의실 수정, all: [[수정]]}
+    - {id: deactivate, desc: 비활성화하면 신규 예약 대상에서 제외, all: [[비활성]]}
+    - {id: notify, desc: 기존 예약자에게 알림, all: [[비활성], [알림]]}
+  NFR-01:
+    - {id: concurrent, desc: 동시 예약 시 한 건만 성공, all: [[동시], [한건, 1건, 하나만, 한명만, 1명만, 한쪽만]]}
+  NFR-02:
+    - {id: users-200, desc: 동시 사용자 200명, all: [[200명]]}
+    - {id: p95-2s, desc: 95퍼센타일 2초 이내, all: [[95], [2초]]}
+  NFR-04:
+    - {id: retention, desc: 1년 보관, all: [[1년]]}
+    - {id: fields, desc: 수행자·시각·변경 전후 값, all: [[수행자, 사용자], [변경전, 이전값]]}
