@@ -35,7 +35,7 @@ def _tc(tid, rid, title, steps=("확인",), expected="결과"):
     return TestCase(tc_id=tid, req_ids=[rid], title=title, steps=list(steps), expected_result=expected)
 
 
-@pytest.mark.parametrize("name", ["library_loan_srs", "meeting_room_srs"])
+@pytest.mark.parametrize("name", ["library_loan_srs", "meeting_room_srs", "library_loan_srs_en"])
 def test_truth_files_match_sample_requirements(name):
     truth = Path("data/eval") / f"{name}.yaml"
     doc = yaml.safe_load(truth.read_text(encoding="utf-8"))["document"]
@@ -44,7 +44,7 @@ def test_truth_files_match_sample_requirements(name):
     assert len(points) >= 30
     assert {p.req_id for p in points} <= ids
     # 모호한 요구사항은 TC를 만들지 않는 것이 정답이라 포인트가 없어야 한다
-    ambiguous = {"library_loan_srs": "NFR-01", "meeting_room_srs": "NFR-03"}[name]
+    ambiguous = {"library_loan_srs": "NFR-01", "meeting_room_srs": "NFR-03", "library_loan_srs_en": "NFR-01"}[name]
     assert ambiguous not in {p.req_id for p in points}
 
 
@@ -105,3 +105,20 @@ def test_cli_expands_wildcards_and_finds_truth_by_file_name(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "library_loan_srs_gemma_regen.xlsx | 2% (1/41)" in out
     assert "unknown_doc.xlsx | 정답 없음" in out
+
+
+def test_english_sample_has_same_ids_and_values_as_korean():
+    from srs_qa_agent.grading import _NUMBER
+    ko = requirement_texts(Path("data/samples/ko/library_loan_srs.md").read_text(encoding="utf-8"))
+    en = requirement_texts(Path("data/samples/en/library_loan_srs_en.md").read_text(encoding="utf-8"))
+    assert list(ko) == list(en)
+    for rid in ko:
+        # 번역해도 숫자(경계값)는 같아야 한다. 시각 표기(오전 9시 / 9:00 AM)와 "1회" / "once"만 다르다.
+        nums_ko = set(_NUMBER.findall(ko[rid])) - {"9", "00", "1"}
+        nums_en = set(_NUMBER.findall(en[rid])) - {"9", "00", "1"}
+        assert nums_ko == nums_en, rid
+
+
+def test_english_counters_are_allowed():
+    en = requirement_texts(Path("data/samples/en/library_loan_srs_en.md").read_text(encoding="utf-8"))
+    assert {2.0, 3.0} <= allowed_numbers(en["FR-01"])  # "5 consecutive" → 2nd, 3rd attempt
