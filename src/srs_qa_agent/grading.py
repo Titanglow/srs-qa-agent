@@ -6,7 +6,7 @@
 1. 테스트 포인트 커버율: data/eval/<문서>.yaml 에 요구사항별로 적은 "반드시 확인해야 할 것" 가운데
    TC가 하나라도 다룬 비율. 키워드 그룹이 모두 한 TC 안에 있으면 다룬 것으로 본다.
 2. 근거 없는 숫자: TC에 나온 숫자가 원문 요구사항에서 나올 수 없는 값이면 지어낸 것으로 본다.
-   (원문 숫자, 그 ±1 경계값, 원문 횟수·개수 이하의 순번, 0·1, 따옴표 안의 테스트 데이터는 허용)
+   규칙은 파이프라인 검증 단계와 같다 (validation.invented_numbers).
 
 둘 다 문자열 규칙이라 사람이 보는 것보다 거칠다. 그래서 놓친 포인트와 걸린 숫자를 함께 출력해
 사람이 확인할 수 있게 한다.
@@ -26,16 +26,14 @@ import yaml
 from openpyxl import load_workbook
 
 from .schemas import TC_EXCEL_COLUMNS, TestCase, normalize_req_id
+from .validation import allowed_numbers, invented_numbers, requirement_texts, tc_text
+
+__all__ = ["allowed_numbers", "requirement_texts", "grade", "load_truth", "read_test_cases", "main"]
 
 EVAL_DIR = Path("data/eval")
 
 _SPACE = re.compile(r"\s+")
-_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"|‘[^’]*’|“[^”]*”")
 _STEP_NO = re.compile(r"^\s*\d+[.)]\s*", re.MULTILINE)
-_NUMBER = re.compile(r"(?<![\d.])\d+(?:\.\d+)?")
-_COUNT_UNIT = re.compile(r"(\d+)\s*(?:회|번|권|건|개|명|consecutive|times|attempts|reservations|books|results)",
-                         re.IGNORECASE)
-_HEADING = re.compile(r"^#{2,6}\s+((?:FR|NFR|REQ)-\d+)\b.*$", re.MULTILINE)
 
 
 def _norm(text: str) -> str:
@@ -96,47 +94,13 @@ def load_truth(path: str | Path) -> list[Point]:
     return points
 
 
-def requirement_texts(doc_text: str) -> dict[str, str]:
-    """`#### FR-01 제목` 단위로 원문 요구사항 블록을 나눈다."""
-    blocks: dict[str, str] = {}
-    matches = list(_HEADING.finditer(doc_text))
-    for m, nxt in zip(matches, matches[1:] + [None]):
-        end = nxt.start() if nxt else len(doc_text)
-        body = doc_text[m.start():end].split("\n## ")[0].split("\n### ")[0]
-        body = re.sub(r"^.*우선순위.*$", "", body, flags=re.MULTILINE)
-        blocks[normalize_req_id(m.group(1))] = body
-    return blocks
-
-
-def _tc_text(tc: TestCase) -> str:
-    return " ".join([tc.title, tc.preconditions, *tc.steps, tc.expected_result])
-
-
-def _numbers(text: str) -> set[float]:
-    text = _QUOTED.sub(" ", text)
-    text = _STEP_NO.sub("", text)
-    return {float(n) for n in _NUMBER.findall(text)}
-
-
-def allowed_numbers(req_text: str) -> set[float]:
-    """원문 요구사항에서 TC에 나와도 되는 숫자."""
-    req_text = re.sub(r"^#{2,6}\s+\S+", "", req_text, flags=re.MULTILINE)  # 제목 줄의 ID 번호는 빼고
-    base = {float(n) for n in _NUMBER.findall(req_text)}
-    allowed = {0.0, 1.0} | base
-    for n in base:
-        allowed |= {n - 1, n + 1}
-    for n in _COUNT_UNIT.findall(req_text):  # "5회" → 1~5회차, "3권" → 1~3권째
-        allowed |= {float(i) for i in range(1, int(n) + 1)}
-    return allowed
-
-
 def grade(test_cases: Iterable[TestCase], points: list[Point], doc_text: str) -> GradeReport:
     tcs = list(test_cases)
     report = GradeReport(points_total=len(points), tc_total=len(tcs))
 
     by_req: dict[str, list[str]] = {}
     for tc in tcs:
-        text = _norm(_tc_text(tc))
+        text = _norm(tc_text(tc))
         for rid in tc.req_ids:
             by_req.setdefault(normalize_req_id(rid), []).append(text)
     for p in points:
@@ -147,10 +111,7 @@ def grade(test_cases: Iterable[TestCase], points: list[Point], doc_text: str) ->
 
     reqs = requirement_texts(doc_text)
     for tc in tcs:
-        allowed: set[float] = set()
-        for rid in tc.req_ids:
-            allowed |= allowed_numbers(reqs.get(normalize_req_id(rid), ""))
-        extra = sorted(n for n in _numbers(_tc_text(tc)) if n not in allowed)
+        extra = invented_numbers(tc, "\n".join(reqs.get(normalize_req_id(r), "") for r in tc.req_ids))
         if extra:
             report.tc_with_invented_number += 1
             shown = ", ".join(f"{n:g}" for n in extra[:5])

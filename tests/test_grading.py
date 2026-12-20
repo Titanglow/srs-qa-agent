@@ -108,7 +108,7 @@ def test_cli_expands_wildcards_and_finds_truth_by_file_name(tmp_path, capsys):
 
 
 def test_english_sample_has_same_ids_and_values_as_korean():
-    from srs_qa_agent.grading import _NUMBER
+    from srs_qa_agent.validation import _NUMBER
     ko = requirement_texts(Path("data/samples/ko/library_loan_srs.md").read_text(encoding="utf-8"))
     en = requirement_texts(Path("data/samples/en/library_loan_srs_en.md").read_text(encoding="utf-8"))
     assert list(ko) == list(en)

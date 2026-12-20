@@ -36,8 +36,8 @@ flowchart TD
     L --> E[extract<br/>청크별 요구사항 추출]
     E -->|전부 실패| F
     E --> G[generate<br/>요구사항별 TC 생성]
-    G --> V[validate<br/>중복 제거·커버리지 검사]
-    V -->|부족한 요구사항 있음<br/>재생성 횟수 남음| G
+    G --> V[validate<br/>중복 제거·커버리지·근거 없는 숫자 검사]
+    V -->|부족한 요구사항 또는 지어낸 숫자 있음<br/>재생성 횟수 남음| G
     V -->|기준 충족 또는 횟수 소진| O[export<br/>엑셀 저장]
     O --> D((끝: ok / partial))
 ```
@@ -66,7 +66,8 @@ LLM을 부르는 노드는 `extract`와 `generate` 둘뿐입니다. `validate`�
 | `test_cases` | 현재까지 살아남은 TC (`TestCase` 모델) |
 | `issues` | 모든 실패·경고 (`RunIssue`: 단계, 대상, 종류, 메시지) |
 | `llm_calls` | 호출 기록 (`LLMCallRecord`: 작업, 대상, 성공 여부, 시도 횟수, 시간, 회차) |
-| `regen_round`, `regen_targets` | 재생성 회차와 대상 (`{"FR-02": ["no_negative"]}`) |
+| `regen_round`, `regen_targets` | 재생성 회차와 대상 (`{"FR-02": ["no_negative"], "FR-10": ["invented_number"]}`) |
+| `regen_invented` | 지어낸 숫자로 뺀 TC와 문제 숫자 (`{"FR-10": ["정지 해제 예정일 안내: 30"]}`), 재생성 프롬프트에 넣음 |
 | `seq_counter` | 요구사항별 마지막 TC 번호. 중복으로 지운 번호도 다시 쓰지 않습니다. |
 | `validation_rounds` | 검증 회차별 요약 (TC 수, 제거된 중복, 커버리지, 부족 항목, 유형별 수) |
 | `status` | `running` → `ok` / `partial` / `failed` |
@@ -121,6 +122,13 @@ sequenceDiagram
 |---|---|---|
 | `no_tc` | 테스트 가능한데 TC가 하나도 없음 | 재생성. 끝까지 남으면 `partial` |
 | `no_negative` | 기능 요구사항인데 정상 흐름(positive) TC만 있음 | 재생성. 끝까지 남으면 경고(`coverage_warning`)만 남김 |
+
+**근거 없는 숫자** (`validation.invented_numbers`)
+- TC에 나온 숫자가 원문 요구사항에서 나올 수 없는 값이면 지어낸 것으로 봅니다. 모델 비교에서 qwen2.5:7b는 TC의 38%에서, gemma4:12b도 6%에서 "정지 기간 30일 이상", "최대 10명 예약" 같은 없는 규칙을 만들었습니다.
+- 허용: 원문 숫자와 그 ±1 경계값(소수는 마지막 자리 ±1, TLS 1.2 → 1.1), 0과 1, 원문 횟수·개수 이하의 순번(5회 → 1~5회차), 따옴표 안 테스트 데이터, 절차 번호, 요구사항 ID, 시각(23:59, 23시간 59분).
+- 근거는 원문 문서의 해당 요구사항 블록과 추출된 설명을 함께 씁니다.
+- 처리: 재생성 기회가 남았으면 그 TC를 빼고(`invented_number`), 문제 숫자를 알려 주며 같은 요구사항을 다시 생성합니다. 마지막 회차에도 남으면 지우지 않고 경고(`invented_number_warning`)만 남깁니다. 규칙이 문자열 기반이라 오탐이 있을 수 있어서, 최종 판단은 사람이 하게 남겨 둡니다.
+- `pipeline.check_invented_numbers: false`로 끌 수 있습니다. 자동 채점(`grading.py`)도 같은 함수를 써서, 파이프라인이 센 수와 채점 결과가 어긋나지 않습니다.
 
 **최종 상태**
 

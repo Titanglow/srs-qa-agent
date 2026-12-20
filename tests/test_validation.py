@@ -56,3 +56,18 @@ def test_boundary_values_are_not_duplicates():
     assert similarity(a, b) == 0.0
     assert similarity(c, d) == 0.0
     assert find_duplicates([a, b, c, d], threshold=0.9) == []
+
+
+def test_invented_numbers_ignore_ids_clock_times_and_decimal_boundaries():
+    from srs_qa_agent.validation import invented_numbers
+
+    def tc(text):
+        return TestCase(tc_id="TC-NFR-02-01", req_ids=["NFR-02"], title=text, steps=["확인"],
+                        expected_result="결과")
+
+    tls = "#### NFR-02 보안\n- 설명: 모든 통신은 TLS 1.2 이상을 쓴다."
+    assert invented_numbers(tc("TLS 1.1 요청은 거부된다"), tls) == []  # 소수 경계값
+    assert invented_numbers(tc("NFR-02 기준 TLS 1.2 연결"), tls) == []  # 요구사항 ID
+    assert invented_numbers(tc("2일 23시간 59분 후 확인, 23:59 마감"), "3일 이내 대출") == []
+    assert invented_numbers(tc("TLS 1.2 연결이 3초 안에 된다"), tls) == [3.0]
+    assert invented_numbers(tc("30일 이상 정지"), "정지 기간은 연체 일수와 같다") == [30.0]

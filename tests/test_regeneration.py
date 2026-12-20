@@ -93,3 +93,52 @@ def test_regenerated_ids_continue_after_removed_ones(tmp_path):
     llm = MockLLM({"extract": REQ, "generate": _sequence({"test_cases": [POS, dup]}, {"test_cases": [NEG]})})
     state = run_pipeline(_cfg(), llm, _doc(tmp_path))
     assert [tc.tc_id for tc in state["test_cases"]] == ["TC-FR-01-01", "TC-FR-01-03"]
+
+
+# 요구사항은 "5회 실패 시 잠금"뿐인데 "10분 후 해제"를 지어낸 TC
+INVENTED = {"title": "잠금 10분 후 자동 해제", "steps": ["틀린 비밀번호 5회 입력", "10분 대기"],
+            "expected_result": "다시 로그인할 수 있다", "test_type": "negative"}
+
+
+REPLACED = {"title": "4회 실패 후 성공", "steps": ["틀린 비밀번호 4회 입력", "올바른 비밀번호 입력"],
+            "expected_result": "로그인된다", "test_type": "boundary"}
+
+
+def test_invented_number_is_removed_and_regenerated_with_feedback(tmp_path):
+    llm = MockLLM({"extract": REQ, "generate": _sequence({"test_cases": [POS, NEG, INVENTED]},
+                                                         {"test_cases": [REPLACED]})})
+    state = run_pipeline(_cfg(), llm, _doc(tmp_path))
+
+    assert state["status"] == "ok"
+    titles = [tc.title for tc in state["test_cases"]]
+    assert "잠금 10분 후 자동 해제" not in titles and "4회 실패 후 성공" in titles
+    assert [r["invented_numbers"] for r in state["validation_rounds"]] == [1, 0]
+    regen_prompt = llm.calls[2][2]
+    assert "요구사항에 없는 숫자" in regen_prompt and "잠금 10분 후 자동 해제: 10" in regen_prompt
+    assert "로그인 성공" in regen_prompt  # 남은 TC 제목은 겹치지 않게 알려 준다
+    assert any(i.kind == "invented_number" and i.target == "TC-FR-01-03" for i in state["issues"])
+
+
+def test_invented_number_left_after_last_round_is_kept_with_warning(tmp_path):
+    llm = MockLLM({"extract": REQ, "generate": {"test_cases": [POS, NEG, INVENTED]}})
+    state = run_pipeline(_cfg(rounds=0), llm, _doc(tmp_path))
+
+    assert state["status"] == "ok"  # 지우지 않고 사람이 판단하게 남긴다
+    assert len(state["test_cases"]) == 3
+    warn = [i for i in state["issues"] if i.kind == "invented_number_warning"]
+    assert [i.target for i in warn] == ["TC-FR-01-03"] and "10" in warn[0].message
+
+
+def test_invented_number_check_can_be_disabled(tmp_path):
+    cfg = AppConfig(pipeline=PipelineConfig(max_regen_rounds=2, check_invented_numbers=False))
+    llm = MockLLM({"extract": REQ, "generate": {"test_cases": [POS, NEG, INVENTED]}})
+    state = run_pipeline(cfg, llm, _doc(tmp_path))
+    assert len(llm.calls) == 2  # 재생성 없음
+    assert not any(i.kind.startswith("invented") for i in state["issues"])
+
+
+def test_rule_based_mock_output_has_no_invented_numbers(tmp_path):
+    """Mock 템플릿의 요구사항 ID(NFR-12 등) 숫자를 지어낸 숫자로 오인하지 않는다."""
+    from srs_qa_agent.llm.mock_rules import rule_based_mock
+    state = run_pipeline(_cfg(), rule_based_mock(), Path("data/samples/ko/library_loan_srs.md"))
+    assert state["validation_rounds"][0]["invented_numbers"] == 0

@@ -8,6 +8,9 @@ load -> extract -> generate -> validate -> export
 - 문서 로딩이나 요구사항 추출이 전부 실패하면 status="failed"로 즉시 끝낸다.
 - validate는 중복 TC를 지우고 커버리지를 계산해, TC가 없거나 예외 케이스가 없는 요구사항만
   다시 생성하게 한다 (pipeline.max_regen_rounds 회까지).
+- validate는 원문 요구사항에 없는 숫자를 쓴 TC도 찾는다 (pipeline.check_invented_numbers).
+  재생성 기회가 남았으면 그 TC를 빼고 같은 요구사항을 다시 생성하게 하고, 마지막까지 남으면
+  지우지 않고 RunLog에 경고로 남긴다 (규칙이 거칠어 사람이 판단할 몫을 남긴다).
 - 재생성 후에도 TC가 없는 요구사항이 남으면 status="partial".
 """
 
@@ -42,7 +45,7 @@ from .schemas import (
     make_tc_id,
     normalize_req_id,
 )
-from .validation import check_coverage, find_duplicates
+from .validation import check_coverage, find_duplicates, invented_numbers, requirement_texts
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +66,7 @@ class PipelineState(TypedDict, total=False):
     status: Status
     regen_round: int
     regen_targets: Optional[dict[str, list[str]]]  # None이면 첫 생성 (모든 testable 요구사항)
+    regen_invented: dict[str, list[str]]  # 요구사항 ID -> 근거 없는 숫자로 빠진 TC ("제목: 30, 10")
     seq_counter: dict[str, int]
     validation_rounds: list[dict[str, Any]]
     started_at: float
@@ -203,7 +207,8 @@ def build_graph(config: AppConfig, llm: LLMClient):
                 user = generate_user_prompt(req)
             else:
                 existing = [tc.title for tc in test_cases if req.id in tc.req_ids]
-                user = regenerate_user_prompt(req, language, targets[req.id], existing)
+                user = regenerate_user_prompt(req, language, targets[req.id], existing,
+                                              invented=state.get("regen_invented", {}).get(req.id))
             try:
                 resp = _call(llm, "generate", req.id, system, user, calls, label=label, round_no=round_no)
             except LLMError as exc:
@@ -256,39 +261,60 @@ def build_graph(config: AppConfig, llm: LLMClient):
                                    message=f"{d.kept.tc_id}와 유사도 {d.score:.2f}로 중복이라 제외했습니다"))
         test_cases = [tc for tc in state.get("test_cases", []) if id(tc) not in removed]
 
+        invented = _find_invented(state, test_cases) if pipeline.check_invented_numbers else {}
+        can_regen = round_no < pipeline.max_regen_rounds
+        regen_invented: dict[str, list[str]] = {}
+        if invented and can_regen:
+            # 재생성 기회가 남았으면 빼고 다시 만들게 한다. 커버리지는 뺀 뒤 기준으로 계산한다.
+            for tc in test_cases:
+                if id(tc) in invented:
+                    nums = ", ".join(f"{n:g}" for n in invented[id(tc)])
+                    regen_invented.setdefault(tc.req_ids[0], []).append(f"{tc.title}: {nums}")
+                    issues.append(RunIssue(stage="validate", target=tc.tc_id, kind="invented_number",
+                                           message=f"요구사항에 없는 숫자({nums})라 빼고 다시 생성합니다"))
+            test_cases = [tc for tc in test_cases if id(tc) not in invented]
+
         report = check_coverage(state["requirements"], test_cases)
         summary = {
             "round": round_no,
             "tc_count": len(test_cases),
             "duplicates_removed": len(dups),
+            "invented_numbers": len(invented),
             "coverage": round(report.ratio, 3),
             "gaps": {g.req_id: g.reason for g in report.gaps},
             "type_counts": report.type_counts,
         }
         rounds = list(state.get("validation_rounds", [])) + [summary]
-        log.info("검증 %d회차: TC %d개, 중복 제거 %d개, 커버리지 %.0f%%, 보완 필요 %d개",
-                 round_no, len(test_cases), len(dups), report.ratio * 100, len(report.gaps))
+        log.info("검증 %d회차: TC %d개, 중복 제거 %d개, 근거 없는 숫자 %d개, 커버리지 %.0f%%, 보완 필요 %d개",
+                 round_no, len(test_cases), len(dups), len(invented), report.ratio * 100, len(report.gaps))
 
-        needs_regen = bool(report.gaps) and (
+        needs_regen = bool(regen_invented) or bool(report.gaps) and (
             report.ratio < pipeline.min_coverage or any(g.reason == "no_negative" for g in report.gaps)
         )
-        if needs_regen and round_no < pipeline.max_regen_rounds:
+        if needs_regen and can_regen:
             targets: dict[str, list[str]] = {}
             for g in report.gaps:
                 targets.setdefault(g.req_id, []).append(g.reason)
+            for rid in regen_invented:
+                targets.setdefault(rid, []).append("invented_number")
             return {"test_cases": test_cases, "issues": issues, "validation_rounds": rounds,
-                    "regen_targets": targets, "regen_round": round_no + 1}
+                    "regen_targets": targets, "regen_round": round_no + 1, "regen_invented": regen_invented}
 
         # 최종 판정
         for g in report.gaps:
             kind = "coverage_gap" if g.reason == "no_tc" else "coverage_warning"
             issues.append(RunIssue(stage="validate", target=g.req_id, kind=kind,
                                    message=f"재생성 {round_no}회 후에도 {g.message}"))
+        for tc in test_cases:
+            if id(tc) in invented:
+                nums = ", ".join(f"{n:g}" for n in invented[id(tc)])
+                issues.append(RunIssue(stage="validate", target=tc.tc_id, kind="invented_number_warning",
+                                       message=f"요구사항에 없는 숫자({nums})가 있습니다. 확인이 필요합니다"))
         status: Status = "partial" if (
             state.get("status") == "partial" or any(g.reason == "no_tc" for g in report.gaps)
         ) else "ok"
         return {"test_cases": test_cases, "issues": issues, "validation_rounds": rounds,
-                "regen_targets": None, "status": status}
+                "regen_targets": None, "regen_invented": {}, "status": status}
 
     def after_validate(state: PipelineState) -> str:
         return "regenerate" if state.get("regen_targets") else "export"
@@ -336,6 +362,24 @@ def build_graph(config: AppConfig, llm: LLMClient):
     return g.compile()
 
 
+def _find_invented(state: PipelineState, test_cases: list[TestCase]) -> dict[int, list[float]]:
+    """id(tc) -> 근거 없는 숫자. 원문 요구사항 블록과 추출된 설명을 함께 근거로 본다."""
+    blocks = requirement_texts(state.get("text", ""))
+    reqs = {r.id: r for r in state.get("requirements", [])}
+    found: dict[int, list[float]] = {}
+    for tc in test_cases:
+        basis = []
+        for rid in tc.req_ids:
+            req = reqs.get(rid)
+            basis.append(blocks.get(rid, ""))
+            if req:
+                basis.append(f"{req.title}\n{req.description}")
+        extra = invented_numbers(tc, "\n".join(basis))
+        if extra:
+            found[id(tc)] = extra
+    return found
+
+
 def _validation_meta(state: PipelineState) -> dict[str, Any]:
     rounds = state.get("validation_rounds", [])
     if not rounds:
@@ -344,6 +388,7 @@ def _validation_meta(state: PipelineState) -> dict[str, Any]:
     return {
         "재생성 횟수": last["round"],
         "중복 제거(누적)": sum(r["duplicates_removed"] for r in rounds),
+        "근거 없는 숫자 TC(첫 생성 → 최종)": f"{first.get('invented_numbers', 0)} → {last.get('invented_numbers', 0)}",
         "커버리지(첫 생성 → 최종)": f"{first['coverage']:.0%} → {last['coverage']:.0%}",
         "TC 유형": ", ".join(f"{k} {v}" for k, v in last["type_counts"].items()),
     }
@@ -385,6 +430,7 @@ def run_pipeline(
         "status": "running",
         "regen_round": 0,
         "regen_targets": None,
+        "regen_invented": {},
         "seq_counter": {},
         "validation_rounds": [],
         "started_at": time.perf_counter(),
