@@ -2,9 +2,12 @@
 
     python -m srs_qa_agent.grading outputs/benchmark/*.xlsx
 
-두 가지를 계산한다.
+세 가지를 계산한다.
 1. 테스트 포인트 커버율: data/eval/<문서>.yaml 에 요구사항별로 적은 "반드시 확인해야 할 것" 가운데
    TC가 하나라도 다룬 비율. 키워드 그룹이 모두 한 TC 안에 있으면 다룬 것으로 본다.
+1-1. 심화 포인트 커버율: 위 포인트 중 요구사항 문장 자체로는 맞출 수 없는 것(51자, 4회 실패, 30일 초과처럼
+   경계 밖 값이나 원문에 없는 예외 상황)만 본 비율. 요구사항 문장을 기대결과에 그대로 옮기기만 해도
+   대부분의 포인트가 맞기 때문에(Mock 템플릿이 도서관 문서에서 88%), 모델이 스스로 생각해 낸 테스트를 따로 본다.
 2. 근거 없는 숫자: TC에 나온 숫자가 원문 요구사항에서 나올 수 없는 값이면 지어낸 것으로 본다.
    규칙은 파이프라인 검증 단계와 같다 (validation.invented_numbers).
 
@@ -56,6 +59,8 @@ class GradeReport:
     points_total: int = 0
     points_covered: int = 0
     missed: list[str] = field(default_factory=list)  # "FR-02 len-51 (검색어 51자)"
+    hard_total: int = 0
+    hard_covered: int = 0
     tc_total: int = 0
     tc_with_invented_number: int = 0
     invented: list[str] = field(default_factory=list)  # "TC-FR-10-01: 5"
@@ -63,6 +68,10 @@ class GradeReport:
     @property
     def point_recall(self) -> float | None:
         return round(self.points_covered / self.points_total, 3) if self.points_total else None
+
+    @property
+    def hard_recall(self) -> float | None:
+        return round(self.hard_covered / self.hard_total, 3) if self.hard_total else None
 
     @property
     def invented_rate(self) -> float | None:
@@ -73,6 +82,9 @@ class GradeReport:
             "point_recall": self.point_recall,
             "points_covered": self.points_covered,
             "points_total": self.points_total,
+            "hard_point_recall": self.hard_recall,
+            "hard_points_covered": self.hard_covered,
+            "hard_points_total": self.hard_total,
             "missed_points": self.missed,
             "invented_rate": self.invented_rate,
             "invented_numbers": self.invented,
@@ -94,6 +106,11 @@ def load_truth(path: str | Path) -> list[Point]:
     return points
 
 
+def is_hard(point: Point, req_text: str) -> bool:
+    """요구사항 문장만으로는 맞출 수 없는 포인트인지. 원문을 그대로 옮긴 TC는 이것을 다루지 못한다."""
+    return not point.matches(_norm(req_text))
+
+
 def grade(test_cases: Iterable[TestCase], points: list[Point], doc_text: str) -> GradeReport:
     tcs = list(test_cases)
     report = GradeReport(points_total=len(points), tc_total=len(tcs))
@@ -103,13 +120,16 @@ def grade(test_cases: Iterable[TestCase], points: list[Point], doc_text: str) ->
         text = _norm(tc_text(tc))
         for rid in tc.req_ids:
             by_req.setdefault(normalize_req_id(rid), []).append(text)
+    reqs = requirement_texts(doc_text)
     for p in points:
+        hard = is_hard(p, reqs.get(p.req_id, ""))
+        report.hard_total += hard
         if any(p.matches(t) for t in by_req.get(p.req_id, [])):
             report.points_covered += 1
+            report.hard_covered += hard
         else:
-            report.missed.append(f"{p.req_id} {p.id} ({p.desc})")
+            report.missed.append(f"{p.req_id} {p.id} ({p.desc}){' [심화]' if hard else ''}")
 
-    reqs = requirement_texts(doc_text)
     for tc in tcs:
         extra = invented_numbers(tc, "\n".join(reqs.get(normalize_req_id(r), "") for r in tc.req_ids))
         if extra:
@@ -167,18 +187,19 @@ def main(argv: list[str] | None = None) -> int:
     eval_dir = Path(args.eval_dir)
     # Windows cmd 는 *.xlsx 를 펼쳐 주지 않으므로 직접 펼친다.
     files = [f for name in args.xlsx for f in (sorted(glob.glob(name)) if any(c in name for c in "*?[") else [name])]
-    print("| 파일 | 테스트 포인트 커버율 | 근거 없는 숫자가 있는 TC |")
-    print("|---|---|---|")
+    print("| 파일 | 테스트 포인트 커버율 | 심화 포인트 | 근거 없는 숫자가 있는 TC |")
+    print("|---|---|---|---|")
     details = []
     for name in files:
         xlsx = Path(name)
         truth = _doc_for_xlsx(xlsx, eval_dir)
         if truth is None:
-            print(f"| {xlsx.name} | 정답 없음 | - |")
+            print(f"| {xlsx.name} | 정답 없음 | - | - |")
             continue
         doc = yaml.safe_load(truth.read_text(encoding="utf-8"))["document"]
         report = grade(read_test_cases(xlsx), load_truth(truth), Path(doc).read_text(encoding="utf-8"))
         print(f"| {xlsx.name} | {_pct(report.point_recall)} ({report.points_covered}/{report.points_total}) "
+              f"| {_pct(report.hard_recall)} ({report.hard_covered}/{report.hard_total}) "
               f"| {_pct(report.invented_rate)} ({report.tc_with_invented_number}/{report.tc_total}) |")
         details.append((xlsx.name, report))
     if args.verbose:
