@@ -56,3 +56,31 @@ def test_boundary_values_are_not_duplicates():
     assert similarity(a, b) == 0.0
     assert similarity(c, d) == 0.0
     assert find_duplicates([a, b, c, d], threshold=0.9) == []
+
+
+def test_invented_numbers_ignore_ids_clock_times_and_decimal_boundaries():
+    from srs_qa_agent.validation import invented_numbers
+
+    def tc(text):
+        return TestCase(tc_id="TC-NFR-02-01", req_ids=["NFR-02"], title=text, steps=["확인"],
+                        expected_result="결과")
+
+    tls = "#### NFR-02 보안\n- 설명: 모든 통신은 TLS 1.2 이상을 쓴다."
+    assert invented_numbers(tc("TLS 1.1 요청은 거부된다"), tls) == []  # 소수 경계값
+    assert invented_numbers(tc("NFR-02 기준 TLS 1.2 연결"), tls) == []  # 요구사항 ID
+    assert invented_numbers(tc("2일 23시간 59분 후 확인, 23:59 마감"), "3일 이내 대출") == []
+    assert invented_numbers(tc("TLS 1.2 연결이 3초 안에 된다"), tls) == [3.0]
+    assert invented_numbers(tc("30일 이상 정지"), "정지 기간은 연체 일수와 같다") == [30.0]
+
+
+def test_invented_numbers_read_thousands_and_skip_money():
+    from srs_qa_agent.validation import invented_numbers
+
+    def tc(text):
+        return TestCase(tc_id="TC-FR-02-01", req_ids=["FR-02"], title=text, steps=["확인"], expected_result="결과")
+
+    req = "#### FR-02 최소 주문 금액\n- 설명: 상품 금액이 15,000원 미만이면 주문할 수 없다. 장바구니는 최대 50종."
+    assert invented_numbers(tc("상품 14,999원 주문 시 거부"), req) == []
+    assert invented_numbers(tc("60,000원 주문에 70% 할인 42,000원"), req) == [70.0]  # 금액은 보지 않고 %는 본다
+    assert invented_numbers(tc("상품 49종 담기"), req) == []  # 50종 → 1~50 순번
+    assert invented_numbers(tc("상품 60종 담기"), req) == [60.0]

@@ -127,12 +127,14 @@ _REGEN_REASON = {
     "ko": {
         "no_tc": "이 요구사항에는 아직 유효한 테스트케이스가 없습니다 (이전 응답이 실패했거나 형식·언어가 맞지 않았습니다).",
         "no_negative": "정상 흐름만 있고 오류·거부 상황(negative)이나 경계값(boundary) 테스트케이스가 없습니다.",
+        "invented_number": "아래 테스트케이스는 요구사항에 없는 숫자를 써서 뺐습니다. 같은 동작을 요구사항에 적힌 숫자만으로 다시 확인하세요. 요구사항에 기준 숫자가 없으면 숫자를 지어내지 말고 그 조건은 빼세요.",
         "header": "이미 있는 테스트케이스 (이것과 겹치지 않는 새 테스트케이스만 출력하세요):",
         "need": "보완할 점:",
     },
     "en": {
         "no_tc": "This requirement has no valid test case yet (the previous answer failed or had the wrong format or language).",
         "no_negative": "Only normal-flow cases exist; there is no negative or boundary case.",
+        "invented_number": "The test cases below were removed because they used numbers the requirement does not state. Check the same behaviour using only the requirement's own numbers. If the requirement gives no number, do not make one up; drop that condition.",
         "header": "Existing test cases (output only NEW test cases that do not overlap with these):",
         "need": "What is missing:",
     },
@@ -140,11 +142,18 @@ _REGEN_REASON = {
 
 
 def regenerate_user_prompt(req: Requirement, language: Language, reasons: list[str],
-                           existing_titles: list[str]) -> str:
-    """재생성 요청: 부족한 점과 기존 TC 제목을 알려 주고 새 TC만 받는다."""
+                           existing_titles: list[str], invented: list[str] | None = None) -> str:
+    """재생성 요청: 부족한 점과 기존 TC 제목을 알려 주고 새 TC만 받는다.
+
+    invented: 근거 없는 숫자로 뺀 TC ("제목: 30, 10"). 어떤 숫자가 문제였는지 보여 준다.
+    """
     t = _REGEN_REASON[language]
     lines = [generate_user_prompt(req), "", t["need"]]
-    lines += [f"- {t[r]}" for r in reasons if r in t]
+    for r in reasons:
+        if r in t:
+            lines.append(f"- {t[r]}")
+            if r == "invented_number":
+                lines += [f"  - {item}" for item in invented or []]
     if existing_titles:
         lines += ["", t["header"]] + [f"- {title}" for title in existing_titles]
     return "\n".join(lines)

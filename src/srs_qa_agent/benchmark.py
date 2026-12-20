@@ -102,6 +102,9 @@ def summarize_run(state: dict[str, Any], expected: list[str], source_text: str =
         "gaps_first": len(rounds[0]["gaps"]) if rounds else None,
         "gaps_final": len(rounds[-1]["gaps"]) if rounds else None,
         "regen_fix_rate": regen_fix_rate(rounds),
+        # 파이프라인 검증 단계가 센 근거 없는 숫자 TC 수 (채점의 invented_rate 와 같은 규칙)
+        "invented_first": rounds[0].get("invented_numbers") if rounds else None,
+        "invented_final": rounds[-1].get("invented_numbers") if rounds else None,
         "type_counts": rounds[-1]["type_counts"] if rounds else {},
         "example_leaks": example_leaks(state, source_text),
         "llm_calls": len(calls),
