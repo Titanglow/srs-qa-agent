@@ -122,7 +122,10 @@ _CLOCK = re.compile(r"(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)")
 # "2일 23시간 59분"처럼 기간 바로 직전을 나타내는 값
 _JUST_BEFORE = re.compile(r"(?<![\d.])(?:23\s*(?:시간|시|hours?)|59\s*(?:분|초|minutes?|seconds?))", re.IGNORECASE)
 _NUMBER = re.compile(r"(?<![\d.])\d+(?:\.\d+)?")
-_COUNT_UNIT = re.compile(r"(\d+)\s*(?:회|번|권|건|개|명|consecutive|times|attempts|reservations|books|results)",
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")  # 15,000 → 15000
+# 금액은 "60,000원 주문 → 10% 할인 6,000원"처럼 계산한 테스트 데이터가 대부분이라 검사하지 않는다.
+_MONEY = re.compile(r"(?<![\d.])\d+(?:\.\d+)?\s*(?:원|won\b|KRW\b)", re.IGNORECASE)
+_COUNT_UNIT = re.compile(r"(\d+)\s*(?:회|번|권|건|개|명|종|consecutive|times|attempts|reservations|books|results)",
                          re.IGNORECASE)
 _REQ_HEADING = re.compile(r"^#{2,6}\s+((?:FR|NFR|REQ)-\d+)\b.*$", re.MULTILINE)
 
@@ -144,8 +147,10 @@ def tc_text(tc: TestCase) -> str:
 
 
 def numbers_in(text: str) -> set[float]:
-    """검사 대상 숫자. 따옴표 안 테스트 데이터, 절차 번호, 요구사항 ID, 시각(23:59, 23시간 59분)은 뺀다."""
-    for pattern in (_QUOTED, _REQ_ID_TOKEN, _CLOCK, _JUST_BEFORE):
+    """검사 대상 숫자. 따옴표 안 테스트 데이터, 절차 번호, 요구사항 ID, 시각(23:59, 23시간 59분),
+    금액(원)은 뺀다. 천 단위 쉼표는 지우고 읽는다."""
+    text = _THOUSANDS.sub("", text)
+    for pattern in (_QUOTED, _REQ_ID_TOKEN, _CLOCK, _JUST_BEFORE, _MONEY):
         text = pattern.sub(" ", text)
     text = _STEP_NO.sub("", text)
     return {float(n) for n in _NUMBER.findall(text)}
@@ -155,7 +160,7 @@ def allowed_numbers(req_text: str) -> set[float]:
     """원문 요구사항에서 TC에 나와도 되는 숫자: 원문 값과 경계값(±1, 소수는 마지막 자리 ±1),
     0과 1, 원문 횟수·개수 이하의 순번(5회 → 1~5회차)."""
     req_text = re.sub(r"^#{2,6}\s+\S+", "", req_text, flags=re.MULTILINE)  # 제목 줄의 ID 번호는 빼고
-    req_text = _REQ_ID_TOKEN.sub(" ", req_text)
+    req_text = _THOUSANDS.sub("", _REQ_ID_TOKEN.sub(" ", req_text))
     allowed = {0.0, 1.0}
     for raw in _NUMBER.findall(req_text):
         n = float(raw)
