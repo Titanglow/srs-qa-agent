@@ -35,7 +35,11 @@ def _tc(tid, rid, title, steps=("확인",), expected="결과"):
     return TestCase(tc_id=tid, req_ids=[rid], title=title, steps=list(steps), expected_result=expected)
 
 
-@pytest.mark.parametrize("name", ["library_loan_srs", "meeting_room_srs", "library_loan_srs_en"])
+AMBIGUOUS = {"library_loan_srs": "NFR-01", "meeting_room_srs": "NFR-03", "library_loan_srs_en": "NFR-01",
+             "parking_fee_srs": "REQ-013", "grocery_order_srs": "NFR-03"}
+
+
+@pytest.mark.parametrize("name", sorted(AMBIGUOUS))
 def test_truth_files_match_sample_requirements(name):
     truth = Path("data/eval") / f"{name}.yaml"
     doc = yaml.safe_load(truth.read_text(encoding="utf-8"))["document"]
@@ -44,8 +48,13 @@ def test_truth_files_match_sample_requirements(name):
     assert len(points) >= 30
     assert {p.req_id for p in points} <= ids
     # 모호한 요구사항은 TC를 만들지 않는 것이 정답이라 포인트가 없어야 한다
-    ambiguous = {"library_loan_srs": "NFR-01", "meeting_room_srs": "NFR-03", "library_loan_srs_en": "NFR-01"}[name]
-    assert ambiguous not in {p.req_id for p in points}
+    assert AMBIGUOUS[name] not in {p.req_id for p in points}
+    # 모호한 요구사항을 빼면 모든 요구사항에 포인트가 있어야 한다
+    assert {p.req_id for p in points} == set(ids) - {AMBIGUOUS[name]}
+
+
+def test_every_truth_file_is_tested():
+    assert {p.stem for p in Path("data/eval").glob("*.yaml")} == set(AMBIGUOUS)
 
 
 def test_point_matching_ignores_spaces_and_needs_all_groups_in_one_tc():
@@ -103,7 +112,7 @@ def test_cli_expands_wildcards_and_finds_truth_by_file_name(tmp_path, capsys):
     export_workbook(tmp_path / "unknown_doc.xlsx", requirements=[], test_cases=tcs, issues=[], meta={})
     assert main([str(tmp_path / "*.xlsx")]) == 0
     out = capsys.readouterr().out
-    assert "library_loan_srs_gemma_regen.xlsx | 2% (1/41)" in out
+    assert "library_loan_srs_gemma_regen.xlsx | 2% (1/41) | " in out
     assert "unknown_doc.xlsx | 정답 없음" in out
 
 
@@ -122,3 +131,27 @@ def test_english_sample_has_same_ids_and_values_as_korean():
 def test_english_counters_are_allowed():
     en = requirement_texts(Path("data/samples/en/library_loan_srs_en.md").read_text(encoding="utf-8"))
     assert {2.0, 3.0} <= allowed_numbers(en["FR-01"])  # "5 consecutive" → 2nd, 3rd attempt
+
+
+def test_hard_points_are_the_ones_the_requirement_text_alone_cannot_match():
+    points = [
+        Point("FR-01", "lock-5", "5회 실패 시 잠금", [["5회"], ["잠"]]),   # 원문에 있음 → 기본
+        Point("FR-01", "below-4", "4회까지는 잠기지 않음", [["4회"]]),     # 원문에 없음 → 심화
+    ]
+    # 요구사항 문장을 그대로 옮긴 TC (Mock 템플릿과 같은 방식)
+    copy = [_tc("TC-FR-01-01", "FR-01", "로그인", expected="비밀번호를 5회 연속 틀리면 계정은 30분 동안 잠긴다.")]
+    report = grade(copy, points, DOC)
+    assert (report.point_recall, report.hard_total, report.hard_recall) == (0.5, 1, 0.0)
+    assert report.missed == ["FR-01 below-4 (4회까지는 잠기지 않음) [심화]"]
+
+    thought = copy + [_tc("TC-FR-01-02", "FR-01", "4회 실패 후 로그인 성공")]
+    assert grade(thought, points, DOC).hard_recall == 1.0
+
+
+@pytest.mark.parametrize("name", sorted(AMBIGUOUS))
+def test_each_truth_file_has_hard_points(name):
+    from srs_qa_agent.grading import is_hard
+    truth = Path("data/eval") / f"{name}.yaml"
+    doc = yaml.safe_load(truth.read_text(encoding="utf-8"))["document"]
+    reqs = requirement_texts(Path(doc).read_text(encoding="utf-8"))
+    assert sum(is_hard(p, reqs[p.req_id]) for p in load_truth(truth)) >= 5

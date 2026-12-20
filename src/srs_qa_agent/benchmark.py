@@ -206,7 +206,7 @@ def _pct(v: float | None) -> str:
 
 def to_markdown(rows: list[dict[str, Any]]) -> str:
     head = ("| 모델 | 문서 | 재생성 | PC | 상태 | 시간(초) | 요구사항 재현율 | TC | 중복률 | "
-            "보완 필요 (첫→최종) | 재생성 해결률 | 예시 베끼기 | 테스트 포인트 | 근거 없는 숫자 | 재시도 | 스키마/언어 오류 |")
+            "보완 필요 (첫→최종) | 재생성 해결률 | 예시 베끼기 | 테스트 포인트 | 심화 포인트 | 근거 없는 숫자 | 재시도 | 스키마/언어 오류 |")
     lines = [head, "|" + "---|" * (head.count("|") - 1)]
     for r in rows:
         gaps = "-" if r.get("gaps_first") is None else f"{r['gaps_first']} → {r['gaps_final']}"
@@ -218,7 +218,7 @@ def to_markdown(rows: list[dict[str, Any]]) -> str:
             f"| {model} | {Path(r['doc']).stem} | {'on' if r['regen'] else 'off'} | {r.get('machine') or '-'} "
             f"| {r['status']} | {r['elapsed_s']:.0f} | {recall} | {r['test_cases']} | {_pct(r['duplicate_rate'])} "
             f"| {gaps} | {_pct(r.get('regen_fix_rate'))} | {sum(r.get('example_leaks', {}).values())} "
-            f"| {_pct(r.get('point_recall'))} | {_pct(r.get('invented_rate'))} | {r['retries']} "
+            f"| {_pct(r.get('point_recall'))} | {_pct(r.get('hard_point_recall'))} | {_pct(r.get('invented_rate'))} | {r['retries']} "
             f"| {r['schema_errors']}/{r['language_errors']} |"
         )
     failed = [r for r in rows if r.get("status") == "failed" and r.get("errors")]

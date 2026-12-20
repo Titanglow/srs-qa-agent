@@ -7,7 +7,7 @@ import pytest
 
 _DATA = Path(__file__).resolve().parents[1] / "data" / "samples"
 SAMPLES = sorted(_DATA.glob("ko/*.md")) + sorted(_DATA.glob("en/*.md"))
-HEADING = re.compile(r"^#### ((?:FR|NFR)-\d{2}) ", re.MULTILINE)
+HEADING = re.compile(r"^#{3,4} ((?:FR|NFR)-\d{2}|REQ-\d{3}) ", re.MULTILINE)
 
 
 def test_samples_exist():
