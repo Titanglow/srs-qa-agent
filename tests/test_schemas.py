@@ -53,3 +53,12 @@ def test_make_tc_id():
     assert make_tc_id("nfr-02", 3) == "TC-NFR-02-03"
     with pytest.raises(ValueError):
         make_tc_id("FR-01", 100)
+
+
+def test_korean_priority_and_type_labels_are_normalized():
+    from srs_qa_agent.schemas import Priority, Requirement, RequirementType
+    r = Requirement(id="REQ-002", title="무료 주차", description="30분 이하 무료", priority="상", type="비기능")
+    assert r.priority == Priority.HIGH and r.type == RequirementType.NON_FUNCTIONAL
+    assert Requirement(id="REQ-003", title="t", description="d", priority="중").priority == Priority.MEDIUM
+    assert Requirement(id="REQ-004", title="t", description="d", priority="낮음").priority == Priority.LOW
+    assert Requirement(id="REQ-005", title="t", description="d", type="Non-Functional").type == RequirementType.NON_FUNCTIONAL

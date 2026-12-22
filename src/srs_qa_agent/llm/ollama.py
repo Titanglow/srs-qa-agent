@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 
 from ..config import LLMConfig
-from .base import LLMError, LLMResponse, check_prompt_budget
+from .base import LLMError, LLMResponse, check_prompt_budget, estimate_tokens
 
 
 log = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ class OllamaLLM:
             raise box["error"]
         return box["resp"]
 
-    def _payload(self, system: str, user: str) -> dict[str, Any]:
+    def _payload(self, system: str, user: str, num_predict: int | None = None) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": self.config.model,
             "messages": [
@@ -92,7 +92,7 @@ class OllamaLLM:
             "options": {
                 "num_ctx": self.config.num_ctx,
                 # 응답 길이 상한. JSON 모드에서 모델이 끝없이 공백을 출력하는 경우를 막는다.
-                "num_predict": self.config.reserve_output_tokens,
+                "num_predict": num_predict or self.config.reserve_output_tokens,
                 "temperature": self.config.temperature,
             },
         }
@@ -113,14 +113,18 @@ class OllamaLLM:
         total_attempts = cfg.max_retries + 1
         last_error = ""
         started = time.perf_counter()
+        num_predict = cfg.reserve_output_tokens
+        # 응답이 길이 제한에 걸려 잘리면 다음 시도에서 늘릴 수 있는 최대치 (프롬프트를 뺀 나머지 컨텍스트)
+        prompt_tokens = estimate_tokens(system + user, cfg.chars_per_token)
+        max_predict = max(cfg.num_ctx - prompt_tokens, num_predict)
         for attempt in range(1, total_attempts + 1):
             try:
-                resp = self._post(self._payload(system, user))
+                resp = self._post(self._payload(system, user, num_predict))
                 if (resp.status_code == 400 and self._send_think
                         and "does not support thinking" in _error_detail(resp)):
                     log.info("[%s] %s 는 think 옵션을 지원하지 않아 빼고 다시 보냅니다", task, cfg.model)
                     self._send_think = False
-                    resp = self._post(self._payload(system, user))
+                    resp = self._post(self._payload(system, user, num_predict))
             except httpx.ConnectError as exc:
                 last_error = f"ConnectError: {exc} (Ollama가 {cfg.base_url} 에서 실행 중인지 확인하세요)"
             except httpx.HTTPError as exc:
@@ -152,6 +156,13 @@ class OllamaLLM:
                         )
                     except (KeyError, TypeError, ValueError) as exc:  # JSONDecodeError ⊂ ValueError
                         last_error = f"잘못된 응답 형식 ({type(exc).__name__}: {exc})"
+                        if _done_reason(resp) == "length":
+                            # 같은 한도로 다시 보내면 또 잘린다. 컨텍스트 안에서 한도를 두 배로 늘린다.
+                            last_error = (f"응답이 길이 제한(num_predict={num_predict})에 걸려 JSON이 잘렸습니다 "
+                                          f"({type(exc).__name__})")
+                            if num_predict < max_predict:
+                                num_predict = min(num_predict * 2, max_predict)
+                                last_error += f". 다음 시도는 num_predict={num_predict}"
             if attempt < total_attempts:
                 wait = min(2 ** (attempt - 1), 8)
                 log.warning("[%s] 시도 %d/%d 실패, %d초 후 재시도: %s",
@@ -166,3 +177,10 @@ class OllamaLLM:
 
     def close(self) -> None:
         self._client.close()
+
+
+def _done_reason(resp: httpx.Response) -> str:
+    try:
+        return str(resp.json().get("done_reason", ""))
+    except (ValueError, AttributeError):
+        return ""

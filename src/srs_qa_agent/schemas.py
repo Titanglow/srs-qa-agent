@@ -33,6 +33,25 @@ def _drop_nulls(data):
     return data
 
 
+# 문서가 "우선순위: 상"처럼 적으면 모델이 그 표기를 그대로 옮긴다 (qwen3.5:9b, 주차 정산 샘플).
+_PRIORITY_ALIASES = {
+    "high": "High", "상": "High", "높음": "High", "높다": "High", "h": "High",
+    "medium": "Medium", "mid": "Medium", "중": "Medium", "보통": "Medium", "중간": "Medium", "m": "Medium",
+    "low": "Low", "하": "Low", "낮음": "Low", "낮다": "Low", "l": "Low",
+}
+_TYPE_ALIASES = {
+    "functional": "functional", "기능": "functional", "f": "functional",
+    "non_functional": "non_functional", "nonfunctional": "non_functional", "non-functional": "non_functional",
+    "비기능": "non_functional", "nfr": "non_functional",
+}
+
+
+def _alias(value, table: dict[str, str]):
+    if isinstance(value, str):
+        return table.get(value.strip().lower().replace(" ", ""), value)
+    return value
+
+
 class RequirementType(str, Enum):
     FUNCTIONAL = "functional"
     NON_FUNCTIONAL = "non_functional"
@@ -51,6 +70,17 @@ class TestType(str, Enum):
     NON_FUNCTIONAL = "non_functional"  # 성능·보안·사용성 등
 
 
+def _normalize_fields(data):
+    data = _drop_nulls(data)
+    if isinstance(data, dict):
+        data = dict(data)
+        if "priority" in data:
+            data["priority"] = _alias(data["priority"], _PRIORITY_ALIASES)
+        if "type" in data:
+            data["type"] = _alias(data["type"], _TYPE_ALIASES)
+    return data
+
+
 class Requirement(BaseModel):
     id: str = Field(description="요구사항 ID (예: FR-01)")
     title: str = Field(min_length=1)
@@ -64,7 +94,7 @@ class Requirement(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _ignore_nulls(cls, data):
-        return _drop_nulls(data)
+        return _normalize_fields(data)
 
     @field_validator("id")
     @classmethod
@@ -90,7 +120,10 @@ class TestCase(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _ignore_nulls(cls, data):
-        return _drop_nulls(data)
+        data = _drop_nulls(data)
+        if isinstance(data, dict) and "priority" in data:
+            data = {**data, "priority": _alias(data["priority"], _PRIORITY_ALIASES)}
+        return data
 
     @field_validator("tc_id")
     @classmethod

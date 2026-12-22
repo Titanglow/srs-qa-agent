@@ -141,3 +141,27 @@ def test_failed_runs_keep_error_and_are_retried(tmp_path):
     # 실패한 조합은 다시 실행하고, 표에는 새 결과 하나만 남는다
     rows = run_benchmark(AppConfig(), ["x"], [str(doc)], out, llm_factory=fixed)
     assert len(rows) == 1 and rows[0]["status"] != "failed"
+
+
+def test_retry_partial_reruns_partial_combos(tmp_path):
+    import json as _json
+    from srs_qa_agent.benchmark import run_benchmark
+    from srs_qa_agent.config import AppConfig
+    from srs_qa_agent.llm.mock_rules import rule_based_mock
+    doc = "data/samples/ko/library_loan_srs.md"
+    out = tmp_path / "b"
+    calls = []
+
+    def factory(cfg):
+        calls.append(cfg.model)
+        return rule_based_mock()
+
+    run_benchmark(AppConfig(), ["m1"], [doc], out, llm_factory=factory)
+    path = out / "results.jsonl"
+    row = _json.loads(path.read_text(encoding="utf-8").splitlines()[-1])
+    path.write_text(_json.dumps({**row, "status": "partial"}) + "\n", encoding="utf-8")
+
+    run_benchmark(AppConfig(), ["m1"], [doc], out, llm_factory=factory)
+    assert calls == ["m1"]  # 기본값: partial은 건너뜀
+    run_benchmark(AppConfig(), ["m1"], [doc], out, llm_factory=factory, retry_partial=True)
+    assert calls == ["m1", "m1"]

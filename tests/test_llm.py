@@ -194,3 +194,28 @@ def test_cli_returns_130_on_ctrl_c(monkeypatch, capsys):
     monkeypatch.setattr(cli, "run_pipeline", boom)
     assert cli.main(["data/samples/ko/library_loan_srs.md", "-q"]) == 130
     assert "중단됨" in capsys.readouterr().out
+
+
+def test_ollama_truncated_by_length_retries_with_larger_num_predict():
+    sent = []
+
+    def handler(request):
+        predict = json.loads(request.content)["options"]["num_predict"]
+        sent.append(predict)
+        if predict < 4096:  # 한도가 작으면 JSON이 중간에 잘린다
+            return httpx.Response(200, json={"message": {"content": '{"requirements": [{"id": "REQ-0'},
+                                             "done_reason": "length"})
+        return _ok({"requirements": []})
+
+    resp = _client(handler, num_ctx=8192).complete_json("extract", "s", "u")
+    assert sent == [2048, 4096]
+    assert resp.attempts == 2
+
+
+def test_ollama_length_error_message_says_truncated():
+    def handler(request):
+        return httpx.Response(200, json={"message": {"content": '{"a": "'}, "done_reason": "length"})
+
+    with pytest.raises(LLMError) as exc:
+        _client(handler, num_ctx=4096).complete_json("extract", "s", "u")
+    assert "길이 제한" in exc.value.last_error
