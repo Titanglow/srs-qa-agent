@@ -143,12 +143,14 @@ def run_benchmark(
     regen_options: Iterable[bool] = (True,),
     machine: str = "",
     llm_factory: Any = create_llm,
+    retry_partial: bool = False,
 ) -> list[dict[str, Any]]:
     out_dir.mkdir(parents=True, exist_ok=True)
     results_path = out_dir / "results.jsonl"
     rows = load_results(results_path)
-    # 실패한 조합은 원인을 고친 뒤 다시 돌릴 수 있도록 건너뛰지 않는다.
-    done = {r["key"] for r in rows if r.get("status") != "failed"}
+    # 실패한 조합은 원인을 고친 뒤 다시 돌릴 수 있도록 건너뛰지 않는다. retry_partial이면 partial도 다시 돈다.
+    redo = {"failed", "partial"} if retry_partial else {"failed"}
+    done = {r["key"] for r in rows if r.get("status") not in redo}
 
     combos = [(m, d, g) for m in models for d in docs for g in regen_options]
     for idx, (model, doc, regen) in enumerate(combos, start=1):
@@ -236,6 +238,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-c", "--config", help="추가 설정 YAML (예: config/local.yaml)")
     parser.add_argument("-o", "--out", default="outputs/benchmark", help="결과 폴더")
     parser.add_argument("--machine", default="", help="결과표에 남길 PC 이름 (예: RTX4080, CPU)")
+    parser.add_argument("--retry-partial", action="store_true",
+                        help="partial(일부 실패)로 끝난 조합도 다시 실행 (원인을 고친 뒤)")
     parser.add_argument("--with-no-regen", action="store_true",
                         help="재생성 끈 조합도 함께 실행 (재생성 효과 비교)")
     args = parser.parse_args(argv)
@@ -250,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     regen_options = (True, False) if args.with_no_regen else (True,)
     try:
         rows = run_benchmark(config, args.models, args.docs, Path(args.out), regen_options=regen_options,
-                             machine=args.machine)
+                             machine=args.machine, retry_partial=args.retry_partial)
     except KeyboardInterrupt:
         print(f"중단됨: 끝난 조합은 {Path(args.out) / 'results.jsonl'} 에 남아 있고, 다시 실행하면 이어서 돕니다.")
         return 130

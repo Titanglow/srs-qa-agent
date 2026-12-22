@@ -77,3 +77,55 @@
 | gemma4:e4b | ok | 97 | 100% | 68 | 3% | 5 → 4 | 95% | 6% | 8 | 4/0 |
 
 gemma4:e4b 실행 중 `HTTP 500: prediction aborted, token repeat limit reached`가 여러 번 나왔습니다. 같은 토큰을 반복해서 Ollama가 생성을 끊은 경우이고, 재시도로 대부분 복구했습니다.
+
+## 근거 없는 숫자 검증·새 샘플 반영 후 (2026-12-22, RTX 4080, `outputs/benchmark_v2`)
+
+PR #18(근거 없는 숫자 검증 → 재생성), #19(샘플 2개, 심화 포인트) 반영 후 4개 모델 × 4개 문서 × 재생성 on/off.
+
+| 모델 | 문서 | 재생성 | 상태 | 시간(초) | 요구사항 재현율 | TC | 중복률 | 보완 필요 (첫→최종) | 테스트 포인트 | 심화 포인트 | 근거 없는 숫자 | 재시도 | 스키마/언어 오류 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| gemma4:12b | library_loan_srs | on | ok | 166 | 100% | 55 | 0% | 0 → 0 | 100% | 100% | 0% | 0 | 0/0 |
+| gemma4:12b | library_loan_srs | off | ok | 54 | 100% | 49 | 0% | 0 → 0 | 100% | 100% | 4% | 0 | 0/0 |
+| gemma4:12b | meeting_room_srs | on | ok | 75 | 100% | 67 | 0% | 1 → 0 | 97% | 100% | 0% | 0 | 0/0 |
+| gemma4:12b | meeting_room_srs | off | ok | 55 | 100% | 53 | 5% | 0 → 0 | 95% | 86% | 11% | 0 | 0/0 |
+| gemma4:12b | parking_fee_srs | on | ok | 70 | 93% (누락 REQ-014) | 57 | 5% | 0 → 0 | 92% | 86% | 9% | 0 | 0/0 |
+| gemma4:12b | parking_fee_srs | off | ok | 60 | 93% (누락 REQ-014) | 54 | 10% | 0 → 0 | 88% | 86% | 9% | 0 | 0/0 |
+| gemma4:12b | grocery_order_srs | on | ok | 63 | 100% | 53 | 7% | 1 → 0 | 98% | 88% | 0% | 0 | 0/0 |
+| gemma4:12b | grocery_order_srs | off | ok | 59 | 100% | 51 | 6% | 1 → 1 | 100% | 100% | 0% | 0 | 0/0 |
+| gemma4:e4b | library_loan_srs | on | ok | 65 | 100% | 51 | 4% | 1 → 0 | 90% | 83% | 0% | 0 | 0/0 |
+| gemma4:e4b | library_loan_srs | off | ok | 53 | 100% | 50 | 6% | 2 → 2 | 93% | 83% | 0% | 0 | 0/0 |
+| gemma4:e4b | meeting_room_srs | on | ok | 38 | 100% | 56 | 3% | 1 → 1 | 95% | 86% | 0% | 0 | 0/0 |
+| gemma4:e4b | meeting_room_srs | off | ok | 32 | 100% | 50 | 0% | 1 → 1 | 97% | 86% | 0% | 0 | 0/0 |
+| gemma4:e4b | parking_fee_srs | on | ok | 47 | 100% | 63 | 10% | 0 → 0 | 92% | 71% | 2% | 0 | 0/0 |
+| gemma4:e4b | parking_fee_srs | off | ok | 40 | 100% | 56 | 10% | 0 → 0 | 90% | 71% | 5% | 0 | 0/0 |
+| gemma4:e4b | grocery_order_srs | on | ok | 44 | 100% | 65 | 6% | 3 → 0 | 98% | 100% | 0% | 0 | 0/0 |
+| gemma4:e4b | grocery_order_srs | off | ok | 37 | 100% | 54 | 7% | 1 → 1 | 100% | 100% | 2% | 0 | 0/0 |
+| qwen3.5:9b | library_loan_srs | on | ok | 85 | 100% | 57 | 0% | 0 → 0 | 100% | 100% | 0% | 0 | 0/0 |
+| qwen3.5:9b | library_loan_srs | off | ok | 75 | 100% | 48 | 0% | 1 → 1 | 93% | 100% | 19% | 0 | 0/3 |
+| qwen3.5:9b | meeting_room_srs | on | ok | 118 | 100% | 68 | 1% | 1 → 0 | 97% | 86% | 6% | 0 | 0/0 |
+| qwen3.5:9b | meeting_room_srs | off | ok | 90 | 100% | 55 | 0% | 0 → 0 | 95% | 86% | 6% | 0 | 0/0 |
+| qwen3.5:9b | parking_fee_srs | on | partial | 21 | 7% | 2 | 0% | 0 → 0 | 5% | 0% | 0% | 0 | 13/0 |
+| qwen3.5:9b | parking_fee_srs | off | partial | 20 | 7% | 2 | 0% | 0 → 0 | 5% | 0% | 0% | 0 | 13/0 |
+| qwen3.5:9b | grocery_order_srs | on | ok | 108 | 100% | 60 | 2% | 0 → 0 | 96% | 88% | 0% | 0 | 0/1 |
+| qwen3.5:9b | grocery_order_srs | off | ok | 98 | 100% | 64 | 2% | 0 → 0 | 98% | 100% | 3% | 0 | 0/0 |
+| qwen2.5:7b | library_loan_srs | on | ok | 128 | 100% | 57 | 17% | 1 → 0 | 80% | 50% | 5% | 0 | 0/0 |
+| qwen2.5:7b | library_loan_srs | off | ok | 96 | 100% | 49 | 20% | 0 → 0 | 85% | 67% | 4% | 0 | 1/1 |
+| qwen2.5:7b | meeting_room_srs | on | ok | 133 | 100% | 51 | 22% | 1 → 0 | 82% | 43% | 6% | 1 | 0/5 |
+| qwen2.5:7b | meeting_room_srs | off | ok | 90 | 100% | 50 | 19% | 0 → 0 | 82% | 43% | 8% | 0 | 0/0 |
+| qwen2.5:7b | parking_fee_srs | on | ok | 136 | 100% | 72 | 20% | 4 → 0 | 65% | 29% | 0% | 1 | 0/0 |
+| qwen2.5:7b | parking_fee_srs | off | failed | 55 | 0% | 0 | - | - | 0% | 0% | - | 2 | 0/0 |
+| qwen2.5:7b | grocery_order_srs | on | partial | 69 | 57% (누락 FR-09~NFR-04) | 33 | 13% | 0 → 0 | 49% | 38% | 12% | 0 | 1/0 |
+| qwen2.5:7b | grocery_order_srs | off | ok | 98 | 100% | 41 | 32% | 2 → 2 | 76% | 62% | 10% | 0 | 0/0 |
+
+실패·부분 실패:
+- qwen2.5:7b / parking_fee_srs / off: 요구사항 14개를 출력하다 응답 길이 제한(num_predict=2048)에 걸려 JSON이 잘림. 같은 한도로 3회 모두 잘림 → 잘리면 다음 시도에서 한도를 늘리도록 수정.
+- qwen3.5:9b / parking_fee_srs: 문서의 "(우선순위: 상)" 표기를 모델이 그대로 옮겨 스키마 오류 13건으로 추정 → 상/중/하·높음/보통/낮음·기능/비기능 표기를 변환하도록 수정. 재측정 예정.
+
+이전 결과 재채점 (PR #18 이전 코드의 엑셀을 새 규칙으로 다시 채점, 재생성 on, 도서관+회의실 평균):
+
+| 모델 | 테스트 포인트 | 심화 포인트 | 근거 없는 숫자 |
+|---|---|---|---|
+| gemma4:12b | 96.5% | 85.5% | 4% |
+| gemma4:e4b | 94% | 84.5% | 3% |
+| qwen3.5:9b | 97.5% | 93% | 7% |
+| qwen2.5:7b | 89% | 55% | 19% |
