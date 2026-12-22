@@ -119,8 +119,10 @@ def summarize_run(state: dict[str, Any], expected: list[str], source_text: str =
     }
 
 
-def run_key(model: str, doc: str, regen: bool) -> str:
-    return f"{model}|{Path(doc).as_posix()}|{'regen' if regen else 'no-regen'}"
+def run_key(model: str, doc: str, regen: bool, rep: int = 1) -> str:
+    """조합 식별자. 1회차는 반복 기능 이전과 같은 키라서, 이미 돌린 결과를 1회차로 그대로 쓴다."""
+    key = f"{model}|{Path(doc).as_posix()}|{'regen' if regen else 'no-regen'}"
+    return key if rep == 1 else f"{key}|#{rep}"
 
 
 def load_results(path: Path) -> list[dict[str, Any]]:
@@ -144,6 +146,7 @@ def run_benchmark(
     machine: str = "",
     llm_factory: Any = create_llm,
     retry_partial: bool = False,
+    repeat: int = 1,
 ) -> list[dict[str, Any]]:
     out_dir.mkdir(parents=True, exist_ok=True)
     results_path = out_dir / "results.jsonl"
@@ -152,9 +155,11 @@ def run_benchmark(
     redo = {"failed", "partial"} if retry_partial else {"failed"}
     done = {r["key"] for r in rows if r.get("status") not in redo}
 
-    combos = [(m, d, g) for m in models for d in docs for g in regen_options]
-    for idx, (model, doc, regen) in enumerate(combos, start=1):
-        key = run_key(model, doc, regen)
+    # 반복은 바깥 고리: 1회차를 모두 끝낸 뒤 2회차를 돈다 (중간에 멈춰도 회차별 결과가 고르게 남도록)
+    combos = [(m, d, g, rep) for rep in range(1, repeat + 1)
+              for m in models for d in docs for g in regen_options]
+    for idx, (model, doc, regen, rep) in enumerate(combos, start=1):
+        key = run_key(model, doc, regen, rep)
         if key in done:
             log.info("(%d/%d) 이미 결과가 있어 건너뜀: %s", idx, len(combos), key)
             continue
@@ -166,6 +171,8 @@ def run_benchmark(
         source = load_document(doc)
         expected = expected_req_ids(source)
         stem = f"{Path(doc).stem}_{re.sub(r'[^0-9A-Za-z.]+', '-', model)}_{'regen' if regen else 'noregen'}"
+        if rep > 1:
+            stem += f"_r{rep}"
         llm = llm_factory(cfg.llm)
         try:
             state = run_pipeline(cfg, llm, doc, out_dir / f"{stem}.xlsx")
@@ -179,6 +186,7 @@ def run_benchmark(
             "provider": cfg.llm.provider,
             "doc": Path(doc).as_posix(),
             "regen": regen,
+            "rep": rep,
             "machine": machine,
             "finished_at": time.strftime("%Y-%m-%d %H:%M"),
             **summarize_run(state, expected, source),
@@ -198,8 +206,66 @@ def run_benchmark(
         if row["status"] == "failed" and row["errors"]:
             log.warning("    실패 원인: %s", row["errors"][0])
 
-    (out_dir / "results.md").write_text(to_markdown(rows), encoding="utf-8")
+    md = to_markdown(rows)
+    if any(r.get("rep", 1) > 1 for r in rows):
+        md += "\n" + repeat_summary(rows)
+    (out_dir / "results.md").write_text(md, encoding="utf-8")
     return rows
+
+
+_REPEAT_METRICS = (
+    ("point_recall", "테스트 포인트"),
+    ("hard_point_recall", "심화 포인트"),
+    ("invented_rate", "근거 없는 숫자"),
+    ("extract_recall", "요구사항 재현율"),
+)
+
+
+def _spread(values: list[float]) -> str:
+    """평균 (최소~최대). 1회뿐이면 값만."""
+    if not values:
+        return "-"
+    mean = sum(values) / len(values)
+    if len(values) == 1:
+        return f"{mean:.0%}"
+    return f"{mean:.0%} ({min(values):.0%}~{max(values):.0%})"
+
+
+def repeat_summary(rows: list[dict[str, Any]]) -> str:
+    """반복 측정 요약: 조합별 평균과 범위, 모델별(문서 평균) 재생성 on/off 비교.
+
+    failed 실행은 지표가 없으므로 평균에서 빼고 실패 횟수로 따로 보인다.
+    """
+    groups: dict[tuple[str, str, bool], list[dict[str, Any]]] = {}
+    for r in rows:
+        groups.setdefault((r["model"], Path(r["doc"]).stem, r["regen"]), []).append(r)
+
+    head = "| 모델 | 문서 | 재생성 | 실행 수 | 실패 | " + " | ".join(n for _, n in _REPEAT_METRICS) + " | 시간(초) |"
+    lines = ["## 반복 측정 요약 (평균, 괄호는 최소~최대)", "", head, "|" + "---|" * (head.count("|") - 1)]
+    for (model, doc, regen), rs in groups.items():
+        ok = [r for r in rs if r.get("status") != "failed"]
+        cells = [_spread([r[k] for r in ok if r.get(k) is not None]) for k, _ in _REPEAT_METRICS]
+        times = [r["elapsed_s"] for r in ok]
+        t = f"{sum(times) / len(times):.0f}" if times else "-"
+        lines.append(f"| {model} | {doc} | {'on' if regen else 'off'} | {len(rs)} | {len(rs) - len(ok)} | "
+                     + " | ".join(cells) + f" | {t} |")
+
+    # 모델별: 문서마다 평균을 낸 뒤 다시 평균 (문서별 실행 수가 달라도 같은 무게)
+    by_model: dict[tuple[str, bool], dict[str, list[float]]] = {}
+    for (model, _doc, regen), rs in groups.items():
+        ok = [r for r in rs if r.get("status") != "failed"]
+        bucket = by_model.setdefault((model, regen), {k: [] for k, _ in _REPEAT_METRICS})
+        for k, _ in _REPEAT_METRICS:
+            vals = [r[k] for r in ok if r.get(k) is not None]
+            if vals:
+                bucket[k].append(sum(vals) / len(vals))
+    lines += ["", "모델별 (문서 평균, 괄호는 문서 간 최소~최대):", "",
+              "| 모델 | 재생성 | " + " | ".join(n for _, n in _REPEAT_METRICS) + " |",
+              "|" + "---|" * (len(_REPEAT_METRICS) + 2)]
+    for (model, regen), bucket in sorted(by_model.items(), key=lambda kv: (kv[0][0], not kv[0][1])):
+        lines.append(f"| {model} | {'on' if regen else 'off'} | "
+                     + " | ".join(_spread(bucket[k]) for k, _ in _REPEAT_METRICS) + " |")
+    return "\n".join(lines) + "\n"
 
 
 def _pct(v: float | None) -> str:
@@ -238,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-c", "--config", help="추가 설정 YAML (예: config/local.yaml)")
     parser.add_argument("-o", "--out", default="outputs/benchmark", help="결과 폴더")
     parser.add_argument("--machine", default="", help="결과표에 남길 PC 이름 (예: RTX4080, CPU)")
+    parser.add_argument("--repeat", type=int, default=1,
+                        help="조합마다 반복 실행할 횟수 (편차 확인용). 이미 돌린 결과는 1회차로 쓴다")
     parser.add_argument("--retry-partial", action="store_true",
                         help="partial(일부 실패)로 끝난 조합도 다시 실행 (원인을 고친 뒤)")
     parser.add_argument("--with-no-regen", action="store_true",
@@ -254,11 +322,14 @@ def main(argv: list[str] | None = None) -> int:
     regen_options = (True, False) if args.with_no_regen else (True,)
     try:
         rows = run_benchmark(config, args.models, args.docs, Path(args.out), regen_options=regen_options,
-                             machine=args.machine, retry_partial=args.retry_partial)
+                             machine=args.machine, retry_partial=args.retry_partial,
+                             repeat=max(args.repeat, 1))
     except KeyboardInterrupt:
         print(f"중단됨: 끝난 조합은 {Path(args.out) / 'results.jsonl'} 에 남아 있고, 다시 실행하면 이어서 돕니다.")
         return 130
     print(to_markdown(rows))
+    if args.repeat > 1:
+        print(repeat_summary(rows))
     print(f"결과: {Path(args.out) / 'results.md'}")
     return 0
 

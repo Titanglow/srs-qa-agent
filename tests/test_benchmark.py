@@ -165,3 +165,36 @@ def test_retry_partial_reruns_partial_combos(tmp_path):
     assert calls == ["m1"]  # 기본값: partial은 건너뜀
     run_benchmark(AppConfig(), ["m1"], [doc], out, llm_factory=factory, retry_partial=True)
     assert calls == ["m1", "m1"]
+
+
+def test_repeat_runs_reuse_first_run_and_summarize_spread(tmp_path):
+    from srs_qa_agent.benchmark import repeat_summary, run_benchmark, run_key
+    from srs_qa_agent.config import AppConfig
+    from srs_qa_agent.llm.mock_rules import rule_based_mock
+    doc = "data/samples/ko/library_loan_srs.md"
+    out = tmp_path / "b"
+    calls = []
+
+    def factory(cfg):
+        calls.append(cfg.model)
+        return rule_based_mock()
+
+    run_benchmark(AppConfig(), ["m1"], [doc], out, llm_factory=factory)  # 반복 기능 이전처럼 1회
+    rows = run_benchmark(AppConfig(), ["m1"], [doc], out, llm_factory=factory, repeat=3)
+    assert len(calls) == 3  # 1회차는 이미 있어서 2·3회차만 새로 돈다
+    assert sorted(r["key"] for r in rows) == sorted(run_key("m1", doc, True, n) for n in (1, 2, 3))
+    assert (out / "library_loan_srs_m1_regen_r3.xlsx").exists()
+
+    md = repeat_summary(rows)
+    assert "| m1 | library_loan_srs | on | 3 | 0 |" in md
+    assert "반복 측정 요약" in (out / "results.md").read_text(encoding="utf-8")
+
+
+def test_repeat_summary_shows_mean_and_range_and_counts_failures():
+    from srs_qa_agent.benchmark import repeat_summary
+    base = {"model": "m", "doc": "d.md", "regen": True, "elapsed_s": 10.0, "extract_recall": 1.0,
+            "hard_point_recall": None, "invented_rate": 0.0}
+    rows = [{**base, "status": "ok", "point_recall": 0.9}, {**base, "status": "ok", "point_recall": 1.0},
+            {**base, "status": "failed", "point_recall": None}]
+    md = repeat_summary(rows)
+    assert "| m | d | on | 3 | 1 | 95% (90%~100%) |" in md
