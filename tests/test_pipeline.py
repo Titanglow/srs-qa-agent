@@ -74,7 +74,7 @@ def test_invalid_items_are_recorded_not_dropped_silently(tmp_path):
     llm = MockLLM({
         "extract": {"requirements": [
             {"id": "FR-01", "title": "ok", "description": "ok"},
-            {"id": "FR-02", "title": "", "description": "no title"},
+            {"id": "FR-02", "title": "", "description": ""},  # 채울 근거도 없는 항목
         ]},
         "generate": {"test_cases": [TC, {"title": "no steps", "steps": [], "expected_result": "e"}]},
     })
@@ -140,7 +140,7 @@ def test_extract_schema_errors_make_run_partial(tmp_path):
     llm = MockLLM({
         "extract": {"requirements": [
             {"id": "FR-01", "title": "ok", "description": "ok"},
-            {"id": "FR-02", "title": "", "description": "bad"},
+            {"id": "FR-02", "title": "", "description": ""},
         ]},
         "generate": {"test_cases": [TC]},
     })
