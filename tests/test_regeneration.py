@@ -142,3 +142,22 @@ def test_rule_based_mock_output_has_no_invented_numbers(tmp_path):
     from srs_qa_agent.llm.mock_rules import rule_based_mock
     state = run_pipeline(_cfg(), rule_based_mock(), Path("data/samples/ko/library_loan_srs.md"))
     assert state["validation_rounds"][0]["invented_numbers"] == 0
+
+
+def test_missing_title_is_filled_from_document_heading_and_logged(tmp_path):
+    doc = tmp_path / "parking.md"
+    doc.write_text("# 주차\n\n### REQ-001 입차 인식\n시스템은 번호판을 인식해야 한다.\n\n"
+                   "### REQ-002 무료 주차 시간\n시스템은 30분 이하 주차에 요금을 받지 않아야 한다.\n", encoding="utf-8")
+    extract = {"requirements": [
+        {"id": "REQ-001", "title": "입차 인식", "description": "번호판 인식"},
+        {"id": "REQ-002", "description": "30분 이하 무료", "priority": "High"},   # qwen3.5처럼 title 누락
+    ]}
+    pos = {"title": "정상", "steps": ["수행"], "expected_result": "성공", "test_type": "positive"}
+    neg = {"title": "거부", "steps": ["잘못 수행"], "expected_result": "거부", "test_type": "negative"}
+    llm = MockLLM({"extract": extract, "generate": {"test_cases": [pos, neg]}})
+    state = run_pipeline(_cfg(), llm, doc)
+
+    assert [r.title for r in state["requirements"]] == ["입차 인식", "무료 주차 시간"]
+    assert state["status"] == "ok"
+    fixed = [i for i in state["issues"] if i.kind == "schema_repaired"]
+    assert [i.target for i in fixed] == ["REQ-002"] and "문서 제목 줄" in fixed[0].message

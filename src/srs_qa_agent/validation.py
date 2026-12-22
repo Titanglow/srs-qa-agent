@@ -142,6 +142,14 @@ def requirement_texts(doc_text: str) -> dict[str, str]:
     return blocks
 
 
+_HEADING_TITLE = re.compile(r"^#{2,6}\s+((?:FR|NFR|REQ)-\d+)\s+(.+?)\s*$", re.MULTILINE)
+
+
+def requirement_headings(doc_text: str) -> dict[str, str]:
+    """`### REQ-002 무료 주차 시간` → {"REQ-002": "무료 주차 시간"}."""
+    return {normalize_req_id(m.group(1)): m.group(2) for m in _HEADING_TITLE.finditer(doc_text)}
+
+
 def tc_text(tc: TestCase) -> str:
     return " ".join([tc.title, tc.preconditions, *tc.steps, tc.expected_result])
 

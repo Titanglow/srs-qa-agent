@@ -45,7 +45,7 @@ from .schemas import (
     make_tc_id,
     normalize_req_id,
 )
-from .validation import check_coverage, find_duplicates, invented_numbers, requirement_texts
+from .validation import check_coverage, find_duplicates, invented_numbers, requirement_headings, requirement_texts
 
 log = logging.getLogger(__name__)
 
@@ -128,6 +128,7 @@ def build_graph(config: AppConfig, llm: LLMClient):
         chunks = state["chunks"]
         system = extract_system(state["language"])
         found: list[Requirement] = []
+        headings = requirement_headings(state.get("text", ""))
         failed_chunks = 0
         schema_errors = 0
 
@@ -155,6 +156,10 @@ def build_graph(config: AppConfig, llm: LLMClient):
                     continue
                 item = dict(item)
                 item["id"] = normalize_req_id(item.get("id")) or "TMP-9999"
+                repaired = _fill_missing_title(item, headings)
+                if repaired:
+                    issues.append(RunIssue(stage="extract", target=item["id"], kind="schema_repaired",
+                                           message=repaired))
                 try:
                     found.append(Requirement.model_validate(item))
                 except ValidationError as exc:
@@ -392,6 +397,32 @@ def _validation_meta(state: PipelineState) -> dict[str, Any]:
         "커버리지(첫 생성 → 최종)": f"{first['coverage']:.0%} → {last['coverage']:.0%}",
         "TC 유형": ", ".join(f"{k} {v}" for k, v in last["type_counts"].items()),
     }
+
+
+_TITLE_ALIASES = ("name", "requirement_name", "heading", "summary", "제목", "요구사항명")
+
+
+def _fill_missing_title(item: dict[str, Any], headings: dict[str, str]) -> str:
+    """모델이 title을 빠뜨리면 같은 키의 다른 이름 → 문서 제목 줄 → 설명 앞부분 순으로 채운다.
+
+    qwen3.5:9b가 주차 정산 샘플에서 REQ-002부터 title을 빼고 보내 13개가 버려진 일이 있었다.
+    채운 경우에는 RunLog에 남겨, 모델 출력이 아니라 코드가 채웠다는 것을 보이게 한다.
+    """
+    if str(item.get("title") or "").strip():
+        return ""
+    keys = ", ".join(sorted(item))
+    for key in _TITLE_ALIASES:
+        if str(item.get(key) or "").strip():
+            item["title"] = str(item[key]).strip()
+            return f"title이 없어 '{key}' 값으로 채웠습니다 (응답 키: {keys})"
+    if item.get("id") in headings:
+        item["title"] = headings[item["id"]]
+        return f"title이 없어 문서 제목 줄로 채웠습니다 (응답 키: {keys})"
+    desc = str(item.get("description") or "").strip()
+    if desc:
+        item["title"] = desc[:40]
+        return f"title이 없어 설명 앞부분으로 채웠습니다 (응답 키: {keys})"
+    return ""
 
 
 def _assign_ids(found: list[Requirement], issues: list[RunIssue]) -> list[Requirement]:
