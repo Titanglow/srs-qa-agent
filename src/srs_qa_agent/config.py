@@ -41,6 +41,7 @@ class PipelineConfig(BaseModel):
     min_coverage: float = Field(1.0, ge=0, le=1)
     duplicate_similarity: float = Field(0.9, ge=0, le=1)
     check_invented_numbers: bool = True
+    recover_missing_requirements: bool = True
 
 
 class AppConfig(BaseModel):

@@ -111,6 +111,7 @@ def summarize_run(state: dict[str, Any], expected: list[str], source_text: str =
         "llm_failed": sum(not c.ok for c in calls),
         "retries": sum(max(c.attempts - 1, 0) for c in calls),
         "schema_errors": kinds.get("schema_error", 0),
+        "recovered_ids": [i.target for i in issues if i.kind == "extract_recovered"],
         "language_errors": kinds.get("language_error", 0),
         "llm_errors": kinds.get("llm_error", 0),
         # 실패 원인을 나중에 볼 수 있도록 오류 메시지 앞부분을 남긴다.

@@ -6,6 +6,8 @@ load -> extract -> generate -> validate -> export
 
 - LLM 호출이 실패하면 RunIssue로 기록하고, 결과를 지어내지 않는다.
 - 문서 로딩이나 요구사항 추출이 전부 실패하면 status="failed"로 즉시 끝낸다.
+- 문서 제목 줄(`### REQ-014 ...`)에 있는 ID가 추출 결과에 없으면 그 블록만 다시 추출한다
+  (pipeline.recover_missing_requirements). 그래도 없으면 status="partial".
 - validate는 중복 TC를 지우고 커버리지를 계산해, TC가 없거나 예외 케이스가 없는 요구사항만
   다시 생성하게 한다 (pipeline.max_regen_rounds 회까지).
 - validate는 원문 요구사항에 없는 숫자를 쓴 TC도 찾는다 (pipeline.check_invented_numbers).
@@ -132,6 +134,30 @@ def build_graph(config: AppConfig, llm: LLMClient):
         failed_chunks = 0
         schema_errors = 0
 
+        def parse_items(items: list[Any], target: str) -> int:
+            """응답의 요구사항 항목을 검증해 found에 넣고, 스키마 오류 수를 돌려준다."""
+            errors = 0
+            for item in items:
+                if not isinstance(item, dict):
+                    errors += 1
+                    issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
+                                           message=f"요구사항 항목이 객체가 아닙니다: {item!r:.80}"))
+                    continue
+                item = dict(item)
+                item["id"] = normalize_req_id(item.get("id")) or "TMP-9999"
+                repaired = _fill_missing_title(item, headings)
+                if repaired:
+                    issues.append(RunIssue(stage="extract", target=item["id"], kind="schema_repaired",
+                                           message=repaired))
+                try:
+                    found.append(Requirement.model_validate(item))
+                except ValidationError as exc:
+                    errors += 1
+                    label = item["id"] if item["id"] != "TMP-9999" else str(item.get("title", ""))[:30]
+                    issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
+                                           message=f"{label}: {_validation_summary(exc)}"))
+            return errors
+
         for i, chunk in enumerate(chunks, 1):
             target = f"chunk {i}/{len(chunks)}"
             try:
@@ -148,25 +174,40 @@ def build_graph(config: AppConfig, llm: LLMClient):
                 issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
                                        message="응답에 requirements 목록이 없습니다"))
                 continue
-            for item in items:
-                if not isinstance(item, dict):
-                    schema_errors += 1
-                    issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
-                                           message=f"요구사항 항목이 객체가 아닙니다: {item!r:.80}"))
-                    continue
-                item = dict(item)
-                item["id"] = normalize_req_id(item.get("id")) or "TMP-9999"
-                repaired = _fill_missing_title(item, headings)
-                if repaired:
-                    issues.append(RunIssue(stage="extract", target=item["id"], kind="schema_repaired",
-                                           message=repaired))
+            schema_errors += parse_items(items, target)
+
+        # 문서 제목 줄에 ID가 있는데 추출 결과에 없으면, 그 요구사항 블록만 다시 보낸다.
+        # (gemma4:12b가 주차 정산 샘플의 마지막 요구사항 REQ-014를 6회 중 3회 놓침)
+        still_missing: list[str] = []
+        if config.pipeline.recover_missing_requirements and headings and failed_chunks < len(chunks):
+            got = {r.id for r in found}
+            missing = [rid for rid in headings if rid not in got]
+            if missing:
+                blocks = requirement_texts(state.get("text", ""))
+                excerpt = "\n\n".join(blocks[rid].strip() for rid in missing if rid in blocks)
+                target = "누락 " + ", ".join(missing)
+                log.info("[extract] 문서 제목 줄에 있는데 추출되지 않은 요구사항 %d개를 다시 추출합니다: %s",
+                         len(missing), ", ".join(missing))
                 try:
-                    found.append(Requirement.model_validate(item))
-                except ValidationError as exc:
-                    schema_errors += 1
-                    label = item["id"] if item["id"] != "TMP-9999" else str(item.get("title", ""))[:30]
-                    issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
-                                           message=f"{label}: {_validation_summary(exc)}"))
+                    resp = _call(llm, "extract", target, system, extract_user_prompt(excerpt, 1, 1), calls)
+                    items = resp.data.get("requirements")
+                    if isinstance(items, list):
+                        schema_errors += parse_items(items, target)
+                    else:
+                        schema_errors += 1
+                        issues.append(RunIssue(stage="extract", target=target, kind="schema_error",
+                                               message="응답에 requirements 목록이 없습니다"))
+                except LLMError as exc:
+                    issues.append(RunIssue(stage="extract", target=target, kind="llm_error", message=str(exc)))
+                got = {r.id for r in found}
+                recovered = [rid for rid in missing if rid in got]
+                still_missing = [rid for rid in missing if rid not in got]
+                if recovered:
+                    issues.append(RunIssue(stage="extract", target=", ".join(recovered), kind="extract_recovered",
+                                           message="첫 추출에서 빠져 해당 블록만 다시 보내 추출했습니다"))
+                if still_missing:
+                    issues.append(RunIssue(stage="extract", target=", ".join(still_missing), kind="extract_missing",
+                                           message="문서 제목 줄에 있지만 다시 보내도 추출되지 않았습니다"))
 
         if failed_chunks == len(chunks):
             issues.append(RunIssue(stage="extract", kind="llm_error",
@@ -179,7 +220,7 @@ def build_graph(config: AppConfig, llm: LLMClient):
                                    message="추출된 요구사항이 없습니다"))
             return {"status": "failed", "issues": issues, "llm_calls": calls, "requirements": []}
 
-        status: Status = "partial" if failed_chunks or schema_errors else "running"
+        status: Status = "partial" if failed_chunks or schema_errors or still_missing else "running"
         return {"requirements": requirements, "issues": issues, "llm_calls": calls, "status": status}
 
     def generate(state: PipelineState) -> dict[str, Any]:

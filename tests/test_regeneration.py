@@ -161,3 +161,48 @@ def test_missing_title_is_filled_from_document_heading_and_logged(tmp_path):
     assert state["status"] == "ok"
     fixed = [i for i in state["issues"] if i.kind == "schema_repaired"]
     assert [i.target for i in fixed] == ["REQ-002"] and "문서 제목 줄" in fixed[0].message
+
+
+_TWO_REQ_DOC = ("# 주차\n\n### REQ-001 입차 인식\n시스템은 번호판을 인식해야 한다.\n\n"
+                "### REQ-014 차량 번호 보호\n출차 후 90일이 지나면 차량 번호를 파기한다.\n")
+_POS_NEG = {"test_cases": [
+    {"title": "정상", "steps": ["수행"], "expected_result": "성공", "test_type": "positive"},
+    {"title": "거부", "steps": ["잘못 수행"], "expected_result": "거부", "test_type": "negative"},
+]}
+
+
+def test_requirement_missing_from_extraction_is_recovered_from_its_block(tmp_path):
+    doc = tmp_path / "parking.md"
+    doc.write_text(_TWO_REQ_DOC, encoding="utf-8")
+    first = {"requirements": [{"id": "REQ-001", "title": "입차 인식", "description": "번호판 인식"}]}
+    again = {"requirements": [{"id": "REQ-014", "title": "차량 번호 보호", "description": "90일 후 파기"}]}
+    llm = MockLLM({"extract": _sequence(first, again), "generate": _POS_NEG})
+    state = run_pipeline(_cfg(), llm, doc)
+
+    assert [r.id for r in state["requirements"]] == ["REQ-001", "REQ-014"]
+    assert state["status"] == "ok"
+    retry_prompt = llm.calls[1][2]
+    assert "REQ-014" in retry_prompt and "REQ-001" not in retry_prompt  # 빠진 블록만 다시 보낸다
+    assert any(i.kind == "extract_recovered" and i.target == "REQ-014" for i in state["issues"])
+
+
+def test_requirement_still_missing_after_retry_makes_run_partial(tmp_path):
+    doc = tmp_path / "parking.md"
+    doc.write_text(_TWO_REQ_DOC, encoding="utf-8")
+    only_first = {"requirements": [{"id": "REQ-001", "title": "입차 인식", "description": "번호판 인식"}]}
+    llm = MockLLM({"extract": only_first, "generate": _POS_NEG})
+    state = run_pipeline(_cfg(), llm, doc)
+
+    assert state["status"] == "partial"
+    assert any(i.kind == "extract_missing" and i.target == "REQ-014" for i in state["issues"])
+
+
+def test_missing_requirement_recovery_can_be_disabled(tmp_path):
+    doc = tmp_path / "parking.md"
+    doc.write_text(_TWO_REQ_DOC, encoding="utf-8")
+    only_first = {"requirements": [{"id": "REQ-001", "title": "입차 인식", "description": "번호판 인식"}]}
+    cfg = AppConfig(pipeline=PipelineConfig(recover_missing_requirements=False))
+    llm = MockLLM({"extract": only_first, "generate": _POS_NEG})
+    state = run_pipeline(cfg, llm, doc)
+    assert [c[0] for c in llm.calls].count("extract") == 1
+    assert state["status"] == "ok"
