@@ -18,3 +18,4 @@ pipeline:
   min_coverage: 1.0             # 요구사항 커버리지 기준 (1.0 = 모든 요구사항에 TC 1개 이상)
   duplicate_similarity: 0.9     # 같은 요구사항의 TC끼리 절차·기대결과 유사도가 이 값 이상이면 중복 (숫자·따옴표 값이 다르면 제외)
   check_invented_numbers: true  # 원문에 없는 숫자를 쓴 TC는 빼고 재생성 (마지막 회차에 남으면 RunLog 경고)
+  recover_missing_requirements: true  # 문서 제목 줄의 요구사항 ID가 추출 결과에 없으면 그 블록만 다시 추출
