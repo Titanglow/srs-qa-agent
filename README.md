@@ -251,7 +251,7 @@ python -m srs_qa_agent.grading outputs\benchmark\*.xlsx -v
 
 ## 설계
 
-노드별 역할, 그래프 상태, 검증 규칙, LLM 재시도 정책, 설계 결정의 이유, 실제로 겪은 실패와 대응은 [실행 흐름과 설계 문서](docs/architecture.md)에 정리했습니다.
+노드별 역할, 그래프 상태, 검증 규칙, LLM 재시도 정책, 설계 결정의 이유, 실제로 겪은 실패와 대응은 [실행 흐름과 설계 문서](docs/architecture.md)에 정리했습니다. 날짜별 작업 내용은 [작업 기록](docs/worklog.md)에 있습니다.
 
 ```mermaid
 flowchart LR
