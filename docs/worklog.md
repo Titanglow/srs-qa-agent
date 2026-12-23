@@ -59,3 +59,4 @@
 - gemma4:12b × 주차 문서 × 재생성 on/off × 3회: 6회 모두 REQ-014를 첫 추출에서 찾아 **다시 추출은 한 번도 일어나지 않음**. 누락이 재현되지 않았으므로 보완의 효과는 실제 모델로는 아직 확인 못 했고, 동작은 pytest로만 확인. 근거 없는 숫자는 재생성 off 13% → on 5%로 이전과 같은 경향.
 - 최종 발표 자료(PPT 13장)와 최종 보고서(Word)를 `docs/final/`에 추가하고 README 상태를 완료로 변경.
 - 집 PC 작업 폴더를 `C:\Projects\srs-qa-agent`로 옮기고 가상환경을 새로 만든 뒤 `pytest` 124개 통과 확인. README의 다시 실행 예시 경로도 맞춤.
+- **CI 채점 회귀 검사와 Allure 보고서**: Mock 모드로 샘플 5개를 끝까지 돌려 채점 결과를 기준선과 비교하는 테스트 추가(pytest 130개). main에 push하면 Allure 보고서를 만들어 GitHub Pages에 배포하고, Mock 채점 표를 Actions 실행 요약에 붙임.
