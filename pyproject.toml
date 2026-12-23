@@ -28,3 +28,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# 한글이 들어간 테스트 ID를 \uXXXX로 바꾸지 않고 그대로 표시 (Allure 보고서·출력 가독성)
+disable_test_id_escaping_and_forfeit_all_rights_to_community_support = true
