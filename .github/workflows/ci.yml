@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -20,3 +21,47 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev,ui]"
       - run: pytest -q
+
+  # 테스트 결과를 Allure 보고서로 만들고, Mock 채점 표를 실행 요약에 붙인다.
+  report:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pip install -e ".[dev,ui,report]"
+      - name: Mock 채점 표
+        run: python scripts/mock_grade_summary.py >> "$GITHUB_STEP_SUMMARY"
+      - name: pytest (Allure 결과 저장)
+        run: pytest -q --alluredir=allure-results
+      - name: Allure 보고서 생성
+        run: npx -y allure-commandline@2 generate allure-results -o allure-report --clean
+      - uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: allure-report
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: allure-report
+
+  # main에 올라간 보고서만 GitHub Pages에 배포한다.
+  deploy-report:
+    if: github.event_name != 'pull_request'
+    needs: report
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

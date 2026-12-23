@@ -1,6 +1,6 @@
 # SRS QA Agent
 
-[![CI](https://github.com/Titanglow/srs-qa-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Titanglow/srs-qa-agent/actions/workflows/ci.yml)
+[![CI](https://github.com/Titanglow/srs-qa-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Titanglow/srs-qa-agent/actions/workflows/ci.yml) [![Allure 보고서](https://img.shields.io/badge/Allure-%ED%85%8C%EC%8A%A4%ED%8A%B8%20%EB%B3%B4%EA%B3%A0%EC%84%9C-orange)](https://titanglow.github.io/srs-qa-agent/)
 
 요구사항 명세서(SRS)를 넣으면 로컬 LLM이 요구사항을 추출하고, 테스트케이스(TC)를 생성·검증해 엑셀로 내보내는 LangGraph 에이전트입니다.
 
@@ -344,7 +344,7 @@ type outputs\benchmark\results.md
 
 실행 중 `Ctrl + C`를 누르면 0.2초 안에 멈추고 Ollama 연결도 닫습니다. 이때 엑셀은 만들지 않고 종료 코드 130을 돌려줍니다.
 
-Mock 모드는 파이프라인 동작 확인용입니다. 제목 줄의 요구사항 ID를 정규식으로 읽고 요구사항마다 `[MOCK]` 표시가 붙은 TC 1개만 만듭니다. ID가 없는 문서(예: `video_search.md`)는 Mock 모드에서 "추출된 요구사항 없음"으로 실패하는데, 이는 의도된 동작입니다.
+Mock 모드는 파이프라인 동작 확인용입니다. 제목 줄의 요구사항 ID를 정규식으로 읽고 요구사항마다 `[MOCK]` 표시가 붙은 템플릿 TC(정상 1개, 기능 요구사항이면 예외 1개)를 만듭니다. ID가 없는 문서(예: `video_search.md`)는 Mock 모드에서 "추출된 요구사항 없음"으로 실패하는데, 이는 의도된 동작입니다.
 
 ### 설정
 
@@ -365,6 +365,31 @@ LLM 호출 관리:
 - 요청 전에 프롬프트 길이를 추정해 `num_ctx`를 넘으면 호출하지 않고 오류로 처리
 - 타임아웃·연결 오류·잘못된 JSON 응답은 지수 백오프로 재시도, 끝내 실패하면 `LLMError`
 
+## 테스트와 CI
+
+- **pytest 130개**가 push마다 GitHub Actions에서 Windows·Ubuntu × Python 3.11·3.12로 돕니다. 실제 LLM은 쓰지 않고, 응답 잘림·title 누락·요구사항 누락 같은 실제 실패는 가짜 LLM 응답으로 재현합니다.
+- **채점 회귀 검사** (`tests/test_grading_regression.py`): Mock 모드로 채점 정답이 있는 샘플 5개를 끝까지 돌려 엑셀까지 만들고, 채점 결과가 기준선과 같은지 확인합니다. 채점 규칙이나 파이프라인을 고쳐 숫자가 바뀌면 CI가 실패합니다. 같은 표가 Actions 실행 요약에도 붙습니다.
+- **Allure 보고서**: main에 push하면 테스트 결과를 [Allure 보고서](https://titanglow.github.io/srs-qa-agent/)로 만들어 GitHub Pages에 올립니다. 테스트를 "검증 규칙", "LLM 호출", "재생성 분기", "자동 채점" 같은 기능별로 묶어 보여 주고, 채점 회귀 테스트에는 문서별 채점 결과를 첨부합니다.
+
+| Mock 기준선 | 테스트 포인트 | 심화 포인트 |
+|---|---|---|
+| 도서관 | 36/41 | 1/6 |
+| 회의실 | 32/39 | 0/7 |
+| 장보기 주문 | 32/45 | 0/8 |
+| 주차 정산 | 1/40 | 0/7 |
+| 도서관 (영어) | 32/41 | 0/9 |
+
+Mock은 요구사항 문장을 옮기기만 해서 심화 포인트가 거의 0입니다. 주차 정산 문서는 `- 설명:` 줄이 없는 형식이라 Mock이 요구사항 제목만 옮겨서 1/40입니다. 이 표는 품질 수치가 아니라, 규칙이 바뀌지 않았는지 보는 기준선입니다.
+
+로컬에서 Allure 보고서를 보려면 (Java 필요):
+
+```bat
+pip install -e ".[dev,report]"
+pytest --alluredir=allure-results
+npx allure-commandline generate allure-results -o allure-report --clean
+npx allure-commandline open allure-report
+```
+
 ## 로드맵
 
 - [x] 1단계: 저장소 구조, 설정, Mock/Ollama 클라이언트, TC 스키마, 샘플 SRS, 테스트·CI
@@ -383,6 +408,7 @@ LLM 호출 관리:
 - [x] 반복 측정 기능 (`--repeat`, 평균·범위 요약표)
 - [x] gemma4:12b·qwen3.5:9b 3회 반복 측정 (근거 없는 숫자 검증 효과 확인)
 - [x] 제목 줄 ID와 비교해 추출에서 빠진 요구사항만 다시 추출 (재측정 6회에서는 누락이 없어 다시 추출이 일어나지 않음)
+- [x] CI 채점 회귀 검사(Mock 기준선)와 Allure 테스트 보고서
 
 ## 데이터
 

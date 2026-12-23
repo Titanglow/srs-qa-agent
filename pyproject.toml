@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 ui = ["streamlit>=1.35"]
 dev = ["pytest>=8.0"]
+report = ["allure-pytest>=2.13"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
