@@ -323,7 +323,7 @@ python -m srs_qa_agent data/samples/ko/library_loan_srs.md
 설치 후 다시 실행할 때 (Windows cmd):
 
 ```bat
-cd %USERPROFILE%\srs-qa-agent
+cd C:\Projects\srs-qa-agent      :: 클론한 폴더
 .venv\Scripts\activate
 git pull
 python -m srs_qa_agent data\samples\ko\library_loan_srs.md -c config\local.yaml
