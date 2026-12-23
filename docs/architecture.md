@@ -209,7 +209,8 @@ src/srs_qa_agent/
 ├── language.py      언어 감지, 한자 검사
 ├── prompts.py       추출·생성·재생성 프롬프트 (ko/en)
 ├── schemas.py       Requirement, TestCase, RunIssue, LLMCallRecord
-├── validation.py    중복 판정, 커버리지 검사
+├── validation.py    중복 판정, 커버리지 검사, 근거 없는 숫자
+├── grading.py       정답 테스트 포인트 기반 자동 채점
 ├── excel.py         엑셀 3시트 출력
 └── llm/
     ├── base.py      공통 인터페이스, 오류, 프롬프트 길이 검사
@@ -217,5 +218,18 @@ src/srs_qa_agent/
     ├── mock.py      테스트용 클라이언트
     └── mock_rules.py  규칙 기반 Mock (GPU 없는 PC, CI)
 app/streamlit_app.py  화면
-tests/                pytest (CI: Ubuntu·Windows × Python 3.11·3.12)
+tests/                pytest 130개 (CI: Ubuntu·Windows × Python 3.11·3.12)
+├── test_grading_regression.py  Mock 기준선 채점 회귀 검사
+└── conftest.py       Allure 보고서용 기능 분류
+scripts/mock_grade_summary.py  Mock 채점 표 (Actions 실행 요약)
 ```
+
+## 9. CI
+
+| 작업 | 하는 일 |
+|---|---|
+| `test` | Ubuntu·Windows × Python 3.11·3.12에서 pytest. 실제 LLM 없이 Mock과 가짜 응답만 씁니다. |
+| `report` | Mock 채점 표를 실행 요약에 붙이고, pytest 결과로 Allure 보고서를 만들어 artifact로 올립니다. |
+| `deploy-report` | main push 때만 Allure 보고서를 GitHub Pages(https://titanglow.github.io/srs-qa-agent/)에 배포합니다. |
+
+채점 회귀 검사는 Mock 모드의 채점 결과(요구사항 수, 테스트 포인트, 심화 포인트, 근거 없는 숫자)를 기준선과 비교합니다. Mock은 결정적이라, 숫자가 바뀌면 채점 규칙이나 파이프라인이 바뀐 것입니다. 의도한 변경이면 기준선을 고치고 README에 이유를 적습니다.

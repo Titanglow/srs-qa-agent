@@ -61,3 +61,4 @@
 - 집 PC 작업 폴더를 `C:\Projects\srs-qa-agent`로 옮기고 가상환경을 새로 만든 뒤 `pytest` 124개 통과 확인. README의 다시 실행 예시 경로도 맞춤.
 - **CI 채점 회귀 검사와 Allure 보고서**: Mock 모드로 샘플 5개를 끝까지 돌려 채점 결과를 기준선과 비교하는 테스트 추가(pytest 130개). main에 push하면 Allure 보고서를 만들어 GitHub Pages에 배포하고, Mock 채점 표를 Actions 실행 요약에 붙임.
 - Allure 보고서 공개 확인(사용자가 GitHub Pages 켬, 실패했던 배포 단계 재실행 후 CI 전체 성공). 한글 테스트 ID가 `\uXXXX`로 깨져 보여 pytest 설정으로 그대로 표시.
+- PR 32 머지 후 main CI 전체 성공(테스트 4조합, 보고서 생성, Pages 배포). architecture.md에 CI 절과 테스트 구조를 추가하고, 최종 발표 자료·보고서의 테스트 수를 130개로 고치고 Allure 보고서를 넣음.
