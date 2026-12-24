@@ -15,22 +15,25 @@ _SPACE = re.compile(r"\s+")
 _NUMBERING = re.compile(r"^\d+[.)]\s*")
 
 
-def _normalize(text: str) -> str:
-    return _SPACE.sub(" ", text).strip().lower()
+def _body(tc: TestCase) -> str:
+    steps = " ".join(_NUMBERING.sub("", s) for s in tc.steps)
+    return _SPACE.sub(" ", f"{tc.preconditions} | {steps} | {tc.expected_result}").strip()
 
 
 def tc_fingerprint(tc: TestCase) -> str:
     """중복 비교에 쓰는 TC 본문. 제목은 표현만 다른 경우가 많아 절차·기대결과 위주로 본다."""
-    steps = " ".join(_NUMBERING.sub("", s) for s in tc.steps)
-    return _normalize(f"{tc.preconditions} | {steps} | {tc.expected_result}")
+    return _body(tc).lower()
 
 
 _KEY_TOKENS = re.compile(r"\d+(?:\.\d+)?|'[^']+'|\"[^\"]+\"|‘[^’]+’|“[^”]+”")
 
 
 def key_tokens(tc: TestCase) -> list[str]:
-    """숫자와 따옴표로 묶인 입력값. 경계값 TC는 이것만 다르고 문장은 거의 같다."""
-    return sorted(_KEY_TOKENS.findall(tc_fingerprint(tc)))
+    """숫자와 따옴표로 묶인 입력값. 경계값 TC는 이것만 다르고 문장은 거의 같다.
+
+    'Python'과 'python'처럼 대소문자만 다른 입력도 다른 테스트이므로 소문자로 바꾸지 않는다.
+    """
+    return sorted(_KEY_TOKENS.findall(_body(tc)))
 
 
 def similarity(a: TestCase, b: TestCase) -> float:
