@@ -1,0 +1,71 @@
+name: Real LLM
+
+# 실제 LLM(Ollama, 작은 모델)으로 샘플 1개를 끝까지 돌리고 자동 채점한다.
+# GitHub 서버는 GPU가 없어 작은 모델만 쓴다. 큰 모델 비교는 집 PC(RTX 4080) 몫이다.
+on:
+  schedule:
+    - cron: "0 0 * * 1"   # 매주 월요일 09:00 (한국 시간)
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Ollama 모델"
+        default: "qwen2.5:1.5b"
+      doc:
+        description: "SRS 문서"
+        default: "data/samples/ko/library_loan_srs.md"
+  pull_request:
+    paths:
+      - ".github/workflows/real-llm.yml"
+      - "config/ci-ollama.yaml"
+
+jobs:
+  real-llm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODEL: ${{ inputs.model || 'qwen2.5:1.5b' }}
+      DOC: ${{ inputs.doc || 'data/samples/ko/library_loan_srs.md' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: Ollama 설치와 실행
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (ollama serve > ollama.log 2>&1 &)
+          for i in $(seq 1 30); do curl -sf http://localhost:11434/api/version && break; sleep 2; done
+      - name: 모델 받기
+        run: ollama pull "$MODEL"
+      - name: 파이프라인 실행과 채점
+        run: |
+          python -m srs_qa_agent.benchmark -c config/ci-ollama.yaml --machine "GitHub Actions CPU" \
+            --models "$MODEL" --docs "$DOC" -o outputs/real-llm
+      - name: 실행 요약
+        if: always()
+        run: |
+          {
+            echo "### 실제 LLM 테스트 ($MODEL, CPU)"
+            echo
+            cat outputs/real-llm/results.md 2>/dev/null || echo "결과 없음 (위 단계 로그 확인)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # LLM 호출이 끝내 실패해 결과가 failed면 작업도 실패로 표시한다 (가짜 결과로 덮지 않음).
+      # 품질 수치(커버율 등)는 기록만 하고 실패 기준으로 쓰지 않는다.
+      - name: 실패 여부 확인
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          rows = [json.loads(l) for l in pathlib.Path("outputs/real-llm/results.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+          bad = [r for r in rows if r.get("status") == "failed"]
+          for r in rows:
+              print(r.get("model"), r.get("doc"), r.get("status"), r.get("extract_recall"), r.get("test_cases"))
+          sys.exit(1 if bad or not rows else 0)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-llm-result
+          path: |
+            outputs/real-llm
+            ollama.log
