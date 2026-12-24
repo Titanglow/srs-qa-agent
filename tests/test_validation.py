@@ -58,6 +58,16 @@ def test_boundary_values_are_not_duplicates():
     assert find_duplicates([a, b, c, d], threshold=0.9) == []
 
 
+def test_inputs_that_differ_only_in_case_are_not_duplicates():
+    # 대소문자를 구분하지 않는 검색을 확인하는 TC가 일반 검색 TC의 중복으로 지워지면 안 된다
+    a = tc("TC-FR-02-01", req="FR-02", steps=["검색창에 'Python'을 입력한다"], expected="도서가 표시된다")
+    b = tc("TC-FR-02-02", req="FR-02", steps=["검색창에 'python'을 입력한다"], expected="도서가 표시된다")
+    c = tc("TC-FR-02-03", req="FR-02", steps=["API로 검색한다"], expected="도서가 표시된다")
+    d = tc("TC-FR-02-04", req="FR-02", steps=["api로 검색한다"], expected="도서가 표시된다")
+    assert similarity(a, b) == 0.0
+    assert similarity(c, d) == 1.0  # 따옴표 밖의 문장은 전처럼 대소문자를 무시한다
+
+
 def test_invented_numbers_ignore_ids_clock_times_and_decimal_boundaries():
     from srs_qa_agent.validation import invented_numbers
 
