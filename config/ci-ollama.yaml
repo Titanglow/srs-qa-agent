@@ -1,0 +1,10 @@
+# GitHub Actions 실제 LLM 테스트용 (.github/workflows/real-llm.yml).
+# GPU 없는 CPU 서버라 작은 모델을 쓰고 타임아웃을 넉넉히 둔다. 모델은 워크플로 입력으로 바꿀 수 있다.
+llm:
+  provider: ollama
+  model: qwen2.5:1.5b
+  base_url: http://localhost:11434
+  num_ctx: 8192
+  timeout_s: 900
+  max_retries: 2
+  temperature: 0.2

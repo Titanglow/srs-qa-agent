@@ -230,6 +230,7 @@ scripts/mock_grade_summary.py  Mock 채점 표 (Actions 실행 요약)
 |---|---|
 | `test` | Ubuntu·Windows × Python 3.11·3.12에서 pytest. 실제 LLM 없이 Mock과 가짜 응답만 씁니다. |
 | `report` | Mock 채점 표를 실행 요약에 붙이고, pytest 결과로 Allure 보고서를 만들어 artifact로 올립니다. |
+| `real-llm` (별도 워크플로) | 주 1회·수동 실행. Ollama + `qwen2.5:1.5b`로 샘플 1개를 끝까지 돌리고 채점합니다. LLM 호출이 끝내 실패하면 작업 실패, 품질 수치는 기록만 합니다. |
 | `deploy-report` | main push 때만 Allure 보고서를 GitHub Pages(https://titanglow.github.io/srs-qa-agent/)에 배포합니다. |
 
 채점 회귀 검사는 Mock 모드의 채점 결과(요구사항 수, 테스트 포인트, 심화 포인트, 근거 없는 숫자)를 기준선과 비교합니다. Mock은 결정적이라, 숫자가 바뀌면 채점 규칙이나 파이프라인이 바뀐 것입니다. 의도한 변경이면 기준선을 고치고 README에 이유를 적습니다.
