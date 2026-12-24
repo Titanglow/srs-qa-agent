@@ -37,7 +37,7 @@ jobs:
           (ollama serve > ollama.log 2>&1 &)
           for i in $(seq 1 30); do curl -sf http://localhost:11434/api/version && break; sleep 2; done
       - name: 모델 받기
-        run: ollama pull "$MODEL"
+        run: ollama pull "$MODEL" > pull.log 2>&1 && tail -n 3 pull.log
       - name: 파이프라인 실행과 채점
         run: |
           python -m srs_qa_agent.benchmark -c config/ci-ollama.yaml --machine "GitHub Actions CPU" \
