@@ -380,7 +380,7 @@ LLM 호출 관리:
 
 ## 테스트와 CI
 
-- **pytest 130개**가 push마다 GitHub Actions에서 Windows·Ubuntu × Python 3.11·3.12로 돕니다. 실제 LLM은 쓰지 않고, 응답 잘림·title 누락·요구사항 누락 같은 실제 실패는 가짜 LLM 응답으로 재현합니다.
+- **pytest 131개**가 push마다 GitHub Actions에서 Windows·Ubuntu × Python 3.11·3.12로 돕니다. 실제 LLM은 쓰지 않고, 응답 잘림·title 누락·요구사항 누락 같은 실제 실패는 가짜 LLM 응답으로 재현합니다.
 - **채점 회귀 검사** (`tests/test_grading_regression.py`): Mock 모드로 채점 정답이 있는 샘플 5개를 끝까지 돌려 엑셀까지 만들고, 채점 결과가 기준선과 같은지 확인합니다. 채점 규칙이나 파이프라인을 고쳐 숫자가 바뀌면 CI가 실패합니다. 같은 표가 Actions 실행 요약에도 붙습니다.
 - **실제 LLM 테스트** (`.github/workflows/real-llm.yml`): 매주 월요일 09:00(한국 시간)과 Actions 탭의 "Run workflow" 버튼으로, Ollama + `qwen2.5:1.5b`로 도서관 샘플을 끝까지 돌리고 채점합니다(약 12분). 결과표는 실행 요약에, 엑셀과 로그는 artifact로 남습니다. LLM 호출이 끝내 실패하면 작업도 실패로 표시하고, 품질 수치는 기록만 합니다.
 - **Allure 보고서**: main에 push하면 테스트 결과를 [Allure 보고서](https://titanglow.github.io/srs-qa-agent/)로 만들어 GitHub Pages에 올립니다. 테스트를 "검증 규칙", "LLM 호출", "재생성 분기", "자동 채점" 같은 기능별로 묶어 보여 주고, 채점 회귀 테스트에는 문서별 채점 결과를 첨부합니다.

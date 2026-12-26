@@ -218,7 +218,7 @@ src/srs_qa_agent/
     ├── mock.py      테스트용 클라이언트
     └── mock_rules.py  규칙 기반 Mock (GPU 없는 PC, CI)
 app/streamlit_app.py  화면
-tests/                pytest 130개 (CI: Ubuntu·Windows × Python 3.11·3.12)
+tests/                pytest 131개 (CI: Ubuntu·Windows × Python 3.11·3.12)
 ├── test_grading_regression.py  Mock 기준선 채점 회귀 검사
 └── conftest.py       Allure 보고서용 기능 분류
 scripts/mock_grade_summary.py  Mock 채점 표 (Actions 실행 요약)
